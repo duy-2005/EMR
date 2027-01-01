@@ -20,7 +20,7 @@ app.listen(env.port, () => {
   );
   if (repo.mode === 'local') {
     console.log(
-      '[EMR-HUP Backend] Demo accounts (password: Password123!): student@hup.edu.vn, pharmacist@hup.edu.vn, lecturer@hup.edu.vn'
+      '[EMR-HUP Backend] Local mode active: open frontend directly as Student/Pharmacist, Lecturer password from LECTURER_PASSWORD (default: HUP@2026).'
     );
   }
 });

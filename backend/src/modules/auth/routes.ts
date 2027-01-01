@@ -23,14 +23,10 @@ export function createAuthRouter(repo: EmrRepository, requireAuth: RequestHandle
     message: 'Quá nhiều yêu cầu xác thực',
   });
 
-  router.post('/register', authLimiter, ctrl.register);
-  router.post('/login', authLimiter, ctrl.login);
-  router.post('/logout', ctrl.logout);
   router.post('/guest', authLimiter, ctrl.guest);
   router.post('/switch-mode', requireAuth, ctrl.switchMode);
   router.post('/lecturer-login', lecturerLimiter, ctrl.lecturerLogin);
   router.get('/me', requireAuth, ctrl.me);
-  router.patch('/me', requireAuth, ctrl.updateMe);
 
   return router;
 }

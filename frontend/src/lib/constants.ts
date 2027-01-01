@@ -55,13 +55,6 @@ export const ROUTES = [
   'Hít',
 ];
 
-export const ROLE_LABELS: Record<string, string> = {
-  student: 'Sinh viên',
-  pharmacist: 'Dược sĩ CDSS',
-  lecturer: 'Giảng viên',
-  admin: 'Quản trị viên',
-};
-
 export const formatDate = (iso?: string | null) =>
   iso ? iso.split('-').reverse().join('/') : '—';
 

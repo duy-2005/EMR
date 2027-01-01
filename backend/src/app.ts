@@ -60,7 +60,6 @@ export function createApp(repo: EmrRepository): Express {
     res.json({
       ok: true,
       mode: repo.mode,
-      allowRoleSelection: env.allowRoleSelectionOnRegister,
       timestamp: new Date().toISOString(),
     });
   });

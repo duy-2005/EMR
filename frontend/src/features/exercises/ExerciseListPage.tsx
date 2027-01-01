@@ -108,7 +108,7 @@ export const ExerciseListPage: React.FC = () => {
         </div>
 
         <DataTable
-          caption="Danh sách 25 bài tập thực hành"
+          caption="Danh sách bài tập thực hành"
           headers={['Ca', 'Bệnh nhân / Khoa', 'Bài tập', 'Trạng thái', 'Điểm', '']}
           minWidth={780}
         >

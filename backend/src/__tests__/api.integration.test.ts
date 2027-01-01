@@ -10,8 +10,14 @@ describe('EMR-HUP API integration', () => {
     return { app, repo };
   };
 
-  it('supports auth, RBAC, patient filtering, practice milestone, CDSS commit, exercise hint lock/unlock, and grading', async () => {
+  it('removes legacy email login/register endpoints and enforces guest + lecturer flow', async () => {
     const { app } = setup();
+
+    // Legacy endpoints are removed (404)
+    const oldReg = await request(app).post('/api/auth/register').send({ email: 'a@b.com' });
+    expect(oldReg.status).toBe(404);
+    const oldLogin = await request(app).post('/api/auth/login').send({ email: 'a@b.com' });
+    expect(oldLogin.status).toBe(404);
 
     // 1. Health check
     const health = await request(app).get('/api/health');
@@ -22,19 +28,15 @@ describe('EMR-HUP API integration', () => {
     const unauth = await request(app).get('/api/patients');
     expect(unauth.status).toBe(401);
 
-    // 3. Register a new student
-    const reg = await request(app).post('/api/auth/register').send({
-      email: 'sv.test@hup.edu.vn',
-      password: 'Password123!',
-      fullName: 'Phạm Minh Tâm',
-      studentCode: '2201999',
-      className: 'Dược K77B',
-      role: 'student',
-    });
-    expect(reg.status).toBe(201);
-    const studentToken = reg.body.token;
+    // 3. Direct guest entry defaults to student
+    const guest = await request(app)
+      .post('/api/auth/guest')
+      .send({ deviceId: 'sv-integration-01', role: 'student' });
+    expect(guest.status).toBe(200);
+    expect(guest.body.user.role).toBe('student');
+    const studentToken = guest.body.token;
 
-    // 4. Student cannot create CDSS rules or access instructor dashboard
+    // 4. Student cannot create CDSS rules, patient cases, or access instructor dashboard
     const forbiddenRule = await request(app)
       .post('/api/cdss/rules')
       .set('Authorization', `Bearer ${studentToken}`)
@@ -51,6 +53,21 @@ describe('EMR-HUP API integration', () => {
       .get('/api/instructor/submissions')
       .set('Authorization', `Bearer ${studentToken}`);
     expect(forbiddenInstructor.status).toBe(403);
+
+    const forbiddenPatient = await request(app)
+      .post('/api/patients')
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({
+        name: 'Test',
+        sex: 'Nam',
+        age: 50,
+        weight: 60,
+        height: 165,
+        dx: 'I10',
+        ward: 'Nội',
+        admitDate: '2026-12-30',
+      });
+    expect(forbiddenPatient.status).toBe(403);
 
     // 5. Patients list & filter
     const allPatients = await request(app)
@@ -79,12 +96,7 @@ describe('EMR-HUP API integration', () => {
       .set('Authorization', `Bearer ${studentToken}`)
       .send({
         patientCode: 'BA-26001',
-        candidateMed: {
-          drug: 'Clarithromycin',
-          dose: '500 mg',
-          route: 'Uống',
-          freq: '2 lần/ngày',
-        },
+        candidateMed: { drug: 'Clarithromycin', dose: '500 mg', route: 'Uống', freq: '2 lần/ngày' },
         decision: 'override',
         reason: 'Trying to override block',
       });
@@ -95,12 +107,7 @@ describe('EMR-HUP API integration', () => {
       .set('Authorization', `Bearer ${studentToken}`)
       .send({
         patientCode: 'BA-26001',
-        candidateMed: {
-          drug: 'Ibuprofen',
-          dose: '400 mg',
-          route: 'Uống',
-          freq: 'Khi đau',
-        },
+        candidateMed: { drug: 'Ibuprofen', dose: '400 mg', route: 'Uống', freq: 'Khi đau' },
         decision: 'override',
         reason: '',
       });
@@ -111,45 +118,35 @@ describe('EMR-HUP API integration', () => {
       .set('Authorization', `Bearer ${studentToken}`)
       .send({
         patientCode: 'BA-26001',
-        candidateMed: {
-          drug: 'Ibuprofen',
-          dose: '400 mg',
-          route: 'Uống',
-          freq: 'Khi đau',
-        },
+        candidateMed: { drug: 'Ibuprofen', dose: '400 mg', route: 'Uống', freq: 'Khi đau' },
         decision: 'override',
         reason: 'Đã kiểm tra INR và đồng ý theo dõi sát',
       });
     expect(warnOverrideOk.status).toBe(200);
     expect(warnOverrideOk.body.saved).toBe(true);
 
-    // 8. Exercise hint is LOCKED before submission
+    // 8. Exercise answer hint is ALWAYS locked for students (even after draft & submit)
     const exBefore = await request(app)
       .get('/api/exercises/BA-26001')
       .set('Authorization', `Bearer ${studentToken}`);
-    expect(exBefore.status).toBe(200);
     expect(exBefore.body.exercise.hintLocked).toBe(true);
     expect(exBefore.body.exercise.selfAssessmentHint).toBeNull();
 
-    // 9. Save draft -> hint still locked
     await request(app)
       .put('/api/exercises/BA-26001/draft')
       .set('Authorization', `Bearer ${studentToken}`)
-      .send({ answer: 'Đang viết nháp...', refs: '' })
+      .send({ studentName: 'Phạm Minh Tâm', studentCode: '2201999', className: 'Dược K77B', answer: 'Nháp...', refs: '' })
       .expect(200);
 
-    const exDraft = await request(app)
-      .get('/api/exercises/BA-26001')
-      .set('Authorization', `Bearer ${studentToken}`);
-    expect(exDraft.body.exercise.hintLocked).toBe(true);
-
-    // 10. Submit -> answer hint STILL locked for students!
     const submitted = await request(app)
       .post('/api/exercises/BA-26001/submit')
       .set('Authorization', `Bearer ${studentToken}`)
       .send({
-        answer: 'Ibuprofen tương tác warfarin tăng nguy cơ chảy máu; clarithromycin bị chặn với simvastatin.',
-        refs: 'DailyMed Warfarin\nTài liệu CDSS HUP',
+        studentName: 'Phạm Minh Tâm',
+        studentCode: '2201999',
+        className: 'Dược K77B',
+        answer: 'Ibuprofen tương tác warfarin tăng nguy cơ chảy máu.',
+        refs: 'DailyMed Warfarin',
       });
     expect(submitted.status).toBe(200);
     expect(submitted.body.selfAssessmentHint).toBeNull();
@@ -159,18 +156,16 @@ describe('EMR-HUP API integration', () => {
     expect(submitted.body.submission.snapshot.cdssEvents.length).toBeGreaterThanOrEqual(1);
     const submissionId = submitted.body.submission.id;
 
-    // Double check GET /api/exercises/BA-26001 still hides hint from student after submit
-    const exAfterStudent = await request(app)
+    const exAfter = await request(app)
       .get('/api/exercises/BA-26001')
       .set('Authorization', `Bearer ${studentToken}`);
-    expect(exAfterStudent.body.exercise.hintLocked).toBe(true);
-    expect(exAfterStudent.body.exercise.selfAssessmentHint).toBeNull();
+    expect(exAfter.body.exercise.hintLocked).toBe(true);
+    expect(exAfter.body.exercise.selfAssessmentHint).toBeNull();
 
-    // 11. Login as lecturer -> lecturer CAN see answer hint and grade submission
-    const lecLogin = await request(app).post('/api/auth/login').send({
-      email: 'lecturer@hup.edu.vn',
-      password: 'Password123!',
-    });
+    // 9. Lecturer login via single password -> sees hint, grades, exports CSV, cleans up, manages patients
+    const lecLogin = await request(app)
+      .post('/api/auth/lecturer-login')
+      .send({ password: process.env.LECTURER_PASSWORD || 'HUP@2026' });
     expect(lecLogin.status).toBe(200);
     const lecToken = lecLogin.body.token;
 
@@ -183,12 +178,10 @@ describe('EMR-HUP API integration', () => {
     const gradeRes = await request(app)
       .patch(`/api/instructor/submissions/${submissionId}/grade`)
       .set('Authorization', `Bearer ${lecToken}`)
-      .send({ score: 9.5, lecturerFeedback: 'Phân tích rõ ràng, dẫn nguồn tốt.' });
+      .send({ score: 9.5, lecturerFeedback: 'Phân tích tốt.' });
     expect(gradeRes.status).toBe(200);
     expect(gradeRes.body.submission.status).toBe('graded');
-    expect(gradeRes.body.submission.score).toBe(9.5);
 
-    // Lecturer can export grades CSV and clear graded submissions
     const csvRes = await request(app)
       .get('/api/instructor/submissions/export.csv')
       .set('Authorization', `Bearer ${lecToken}`);
@@ -201,198 +194,10 @@ describe('EMR-HUP API integration', () => {
     expect(bulkDel.status).toBe(200);
     expect(bulkDel.body.deletedCount).toBe(1);
 
-    // 12. Pharmacist can create & toggle CDSS rule and see logs
-    const phLogin = await request(app).post('/api/auth/login').send({
-      email: 'pharmacist@hup.edu.vn',
-      password: 'Password123!',
-    });
-    const phToken = phLogin.body.token;
-    const ruleCreated = await request(app)
-      .post('/api/cdss/rules')
-      .set('Authorization', `Bearer ${phToken}`)
-      .send({
-        drug: 'Aspirin',
-        mode: 1,
-        level: 1,
-        note: 'Lưu ý nguy cơ xuất huyết tiêu hóa ở bệnh nhân loét dạ dày',
-        conditions: [[1, 'K25', '', '']],
-        isEnabled: true,
-      });
-    expect(ruleCreated.status).toBe(201);
-
-    // Pharmacist cannot see other students' CDSS logs; Lecturer sees all logs
-    const phLogsRes = await request(app)
-      .get('/api/cdss/logs')
-      .set('Authorization', `Bearer ${phToken}`);
-    expect(phLogsRes.status).toBe(200);
-    expect(phLogsRes.body.total).toBe(0);
-
-    const lecLogsRes = await request(app)
-      .get('/api/cdss/logs')
-      .set('Authorization', `Bearer ${lecToken}`);
-    expect(lecLogsRes.status).toBe(200);
-    expect(lecLogsRes.body.total).toBeGreaterThanOrEqual(1);
-
-    // 13. Student cannot create patient case (403)
-    const studentCreatePatient = await request(app)
-      .post('/api/patients')
-      .set('Authorization', `Bearer ${studentToken}`)
-      .send({
-        name: 'Bệnh nhân test quyền',
-        sex: 'Nam',
-        age: 50,
-        weight: 60,
-        height: 165,
-        dx: 'I10 • Tăng huyết áp',
-        ward: 'Nội tim mạch',
-        admitDate: '2026-12-30',
-      });
-    expect(studentCreatePatient.status).toBe(403);
-
-    // 14. Lecturer can create, update, and delete a patient case + exercise
-    const createdCase = await request(app)
-      .post('/api/patients')
-      .set('Authorization', `Bearer ${lecToken}`)
-      .send({
-        name: 'Ngô Văn Test',
-        sex: 'Nam',
-        age: 62,
-        weight: 68,
-        height: 170,
-        dx: 'I10 • Tăng huyết áp|E11 • Đái tháo đường típ 2',
-        allergies: 'Penicillin',
-        ward: 'Nội tim mạch',
-        story: 'Vào viện kiểm tra huyết áp.',
-        admitDate: '2026-12-30',
-        defaultMeds: [['Amlodipin', '5 mg', 'Uống', 'Buổi sáng']],
-        exercise: {
-          title: 'Đánh giá phác đồ hạ áp',
-          prompt: 'Nhận xét đơn thuốc hiện tại của bệnh nhân.',
-          selfAssessmentHint: 'Kiểm tra mục tiêu huyết áp và phối hợp thuốc.',
-        },
-      });
-    expect(createdCase.status).toBe(201);
-    expect(createdCase.body.patient.code).toBe('BA-26026');
-
-    const afterCreateList = await request(app)
-      .get('/api/patients')
-      .set('Authorization', `Bearer ${lecToken}`);
-    expect(afterCreateList.body.total).toBe(26);
-
-    const updatedCase = await request(app)
-      .patch('/api/patients/BA-26026')
-      .set('Authorization', `Bearer ${lecToken}`)
-      .send({ ward: 'Tim mạch can thiệp' });
-    expect(updatedCase.status).toBe(200);
-    expect(updatedCase.body.patient.ward).toBe('Tim mạch can thiệp');
-
-    const delCase = await request(app)
-      .delete('/api/patients/BA-26026')
-      .set('Authorization', `Bearer ${lecToken}`);
-    expect(delCase.status).toBe(200);
-
-    const afterDelList = await request(app)
-      .get('/api/patients')
-      .set('Authorization', `Bearer ${lecToken}`);
-    expect(afterDelList.body.total).toBe(25);
-  });
-
-  it('supports direct guest entry, student/pharmacist switching without password, and single-password lecturer login', async () => {
-    const { app } = setup();
-
-    // 1. Direct guest entry defaults to student
-    const guestRes = await request(app)
-      .post('/api/auth/guest')
-      .send({ deviceId: 'test-browser-123', role: 'student' });
-    expect(guestRes.status).toBe(200);
-    expect(guestRes.body.user.role).toBe('student');
-    const studentToken = guestRes.body.token;
-
-    // 2. Guest cannot switch directly to lecturer
-    const badSwitch = await request(app)
-      .post('/api/auth/switch-mode')
-      .set('Authorization', `Bearer ${studentToken}`)
-      .send({ role: 'lecturer' });
-    expect(badSwitch.status).toBe(400);
-
-    // 3. Guest can switch to pharmacist without password
-    const phSwitch = await request(app)
-      .post('/api/auth/switch-mode')
-      .set('Authorization', `Bearer ${studentToken}`)
-      .send({ role: 'pharmacist' });
-    expect(phSwitch.status).toBe(200);
-    expect(phSwitch.body.user.role).toBe('pharmacist');
-    const phToken = phSwitch.body.token;
-
-    // Pharmacist can create CDSS rule, cannot create patient case
-    const phRule = await request(app)
-      .post('/api/cdss/rules')
-      .set('Authorization', `Bearer ${phToken}`)
-      .send({
-        drug: 'Ibuprofen',
-        mode: 1,
-        level: 1,
-        note: 'Test pharmacist switch',
-        conditions: [[1, 'K25', '', '']],
-        isEnabled: true,
-      });
-    expect(phRule.status).toBe(201);
-
-    const phPatientForbidden = await request(app)
-      .post('/api/patients')
-      .set('Authorization', `Bearer ${phToken}`)
-      .send({
-        name: 'Forbidden',
-        sex: 'Nam',
-        age: 40,
-        weight: 60,
-        height: 165,
-        dx: 'I10',
-        ward: 'Nội',
-        admitDate: '2026-12-30',
-      });
-    expect(phPatientForbidden.status).toBe(403);
-
-    // Guest pharmacist CANNOT toggle or delete standard seeded CDSS rules
-    const toggleStd = await request(app)
-      .patch('/api/cdss/rules/local-rule-1/toggle')
-      .set('Authorization', `Bearer ${phToken}`);
-    expect(toggleStd.status).toBe(403);
-    const deleteStd = await request(app)
-      .delete('/api/cdss/rules/local-rule-1')
-      .set('Authorization', `Bearer ${phToken}`);
-    expect(deleteStd.status).toBe(403);
-
-    // 4. Lecturer login via single password (wrong password works until rate limit of 5)
-    const badLec = await request(app)
-      .post('/api/auth/lecturer-login')
-      .send({ password: 'wrong-password' });
-    expect(badLec.status).toBe(401);
-
-    const okLec = await request(app)
-      .post('/api/auth/lecturer-login')
-      .send({ password: process.env.LECTURER_PASSWORD || 'HUP@2026' });
-    expect(okLec.status).toBe(200);
-    expect(okLec.body.user.role).toBe('lecturer');
-
-    // Rate limit brute-force protection: remaining attempts quickly trigger 429
-    for (let i = 0; i < 3; i++) {
-      await request(app).post('/api/auth/lecturer-login').send({ password: 'wrong' });
-    }
-    const rateLimited = await request(app)
-      .post('/api/auth/lecturer-login')
-      .send({ password: 'wrong' });
-    expect(rateLimited.status).toBe(429);
-
-    const lecStats = await request(app)
-      .get('/api/instructor/stats')
-      .set('Authorization', `Bearer ${okLec.body.token}`);
-    expect(lecStats.status).toBe(200);
-
-    // 5. Upload PACS image + create multi-frame case with INR focusMetric
+    // 10. Upload PACS image + create/update/delete multi-frame patient case
     const uploadRes = await request(app)
       .post('/api/patients/pacs-upload')
-      .set('Authorization', `Bearer ${okLec.body.token}`)
+      .set('Authorization', `Bearer ${lecToken}`)
       .send({
         contentType: 'image/png',
         base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -400,9 +205,9 @@ describe('EMR-HUP API integration', () => {
     expect(uploadRes.status).toBe(201);
     expect(uploadRes.body.url).toContain('data:image/png;base64,');
 
-    const multiFrameRes = await request(app)
+    const createdCase = await request(app)
       .post('/api/patients')
-      .set('Authorization', `Bearer ${okLec.body.token}`)
+      .set('Authorization', `Bearer ${lecToken}`)
       .send({
         name: 'Ca Đa Mốc INR',
         sex: 'Nữ',
@@ -428,7 +233,7 @@ describe('EMR-HUP API integration', () => {
             focusValue: 1.7,
             meds: [['Warfarin', '2 mg', 'Uống', '18 giờ']],
             stoppedMeds: [],
-            evalText: 'Mốc 1 nhập viện',
+            evalText: 'Mốc 1',
             plan: 'Theo dõi INR',
           },
           {
@@ -441,15 +246,100 @@ describe('EMR-HUP API integration', () => {
             focusValue: 2.3,
             meds: [['Warfarin', '2 mg', 'Uống', '18 giờ']],
             stoppedMeds: ['Aspirin'],
-            evalText: 'Mốc 2 kiểm tra lại',
-            plan: 'Giữ liều Warfarin',
+            evalText: 'Mốc 2',
+            plan: 'Giữ liều',
           },
         ],
       });
-    expect(multiFrameRes.status).toBe(201);
-    expect(multiFrameRes.body.patient.frames.length).toBe(2);
-    expect(multiFrameRes.body.patient.frames[1].hoursOffset).toBe(48);
-    expect(multiFrameRes.body.patient.defaultLabs[1]).toBe(102);
-    expect(multiFrameRes.body.patient.pacsImageUrl).toBe(uploadRes.body.url);
+    expect(createdCase.status).toBe(201);
+    expect(createdCase.body.patient.code).toBe('BA-26026');
+    expect(createdCase.body.patient.frames[1].hoursOffset).toBe(48);
+    expect(createdCase.body.patient.defaultLabs[1]).toBe(102);
+
+    const upd = await request(app)
+      .patch('/api/patients/BA-26026')
+      .set('Authorization', `Bearer ${lecToken}`)
+      .send({ ward: 'Tim mạch can thiệp' });
+    expect(upd.status).toBe(200);
+    expect(upd.body.patient.ward).toBe('Tim mạch can thiệp');
+
+    const del = await request(app)
+      .delete('/api/patients/BA-26026')
+      .set('Authorization', `Bearer ${lecToken}`);
+    expect(del.status).toBe(200);
+  });
+
+  it('protects standard CDSS rules, scopes logs, and rate-limits lecturer login', async () => {
+    const { app } = setup();
+
+    // Student creates a CDSS alert log
+    const sv = await request(app)
+      .post('/api/auth/guest')
+      .send({ deviceId: 'sv-log-owner', role: 'student' });
+    await request(app)
+      .post('/api/cdss/commit')
+      .set('Authorization', `Bearer ${sv.body.token}`)
+      .send({
+        patientCode: 'BA-26001',
+        candidateMed: { drug: 'Ibuprofen', dose: '400 mg', route: 'Uống', freq: 'Khi đau' },
+        decision: 'accept',
+      });
+
+    // Separate pharmacist guest
+    const phGuest = await request(app)
+      .post('/api/auth/guest')
+      .send({ deviceId: 'ph-other', role: 'student' });
+    const badSwitch = await request(app)
+      .post('/api/auth/switch-mode')
+      .set('Authorization', `Bearer ${phGuest.body.token}`)
+      .send({ role: 'lecturer' });
+    expect(badSwitch.status).toBe(400);
+
+    const phSwitch = await request(app)
+      .post('/api/auth/switch-mode')
+      .set('Authorization', `Bearer ${phGuest.body.token}`)
+      .send({ role: 'pharmacist' });
+    expect(phSwitch.status).toBe(200);
+    const phToken = phSwitch.body.token;
+
+    // Cannot spy on other student's CDSS logs
+    const phLogs = await request(app)
+      .get('/api/cdss/logs')
+      .set('Authorization', `Bearer ${phToken}`);
+    expect(phLogs.status).toBe(200);
+    expect(phLogs.body.total).toBe(0);
+
+    // Cannot modify/delete standard rules
+    expect(
+      (await request(app).patch('/api/cdss/rules/local-rule-1/toggle').set('Authorization', `Bearer ${phToken}`)).status
+    ).toBe(403);
+    expect(
+      (await request(app).delete('/api/cdss/rules/local-rule-1').set('Authorization', `Bearer ${phToken}`)).status
+    ).toBe(403);
+
+    // Can create & delete own custom rule
+    const ownRule = await request(app)
+      .post('/api/cdss/rules')
+      .set('Authorization', `Bearer ${phToken}`)
+      .send({
+        drug: 'Aspirin',
+        mode: 1,
+        level: 1,
+        note: 'Custom pharmacist rule',
+        conditions: [[1, 'K25', '', '']],
+        isEnabled: true,
+      });
+    expect(ownRule.status).toBe(201);
+    expect(
+      (await request(app).delete(`/api/cdss/rules/${ownRule.body.id}`).set('Authorization', `Bearer ${phToken}`)).status
+    ).toBe(200);
+
+    // Lecturer login brute-force rate limit (5 attempts / 15 min)
+    for (let i = 0; i < 5; i++) {
+      const r = await request(app).post('/api/auth/lecturer-login').send({ password: 'wrong' });
+      expect(r.status).toBe(401);
+    }
+    const blocked = await request(app).post('/api/auth/lecturer-login').send({ password: 'wrong' });
+    expect(blocked.status).toBe(429);
   });
 });

@@ -664,83 +664,6 @@ table.emr-table tbody tr:hover td {
   transition: width 0.25s ease;
 }
 
-/* Auth Page */
-.auth-shell {
-  min-height: 100vh;
-  display: grid;
-  grid-template-columns: 1.05fr 1fr;
-  background: var(--bg);
-}
-
-.auth-hero {
-  background: linear-gradient(155deg, #094c3b, #05372e 82%);
-  color: white;
-  padding: 48px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-}
-
-.auth-hero h1 {
-  font-size: 32px;
-  line-height: 1.25;
-  margin-top: 24px;
-}
-
-.auth-hero p {
-  color: #cde6de;
-  margin-top: 12px;
-  font-size: 15px;
-  max-width: 460px;
-}
-
-.auth-hero-list {
-  display: grid;
-  gap: 10px;
-  margin-top: 28px;
-  color: #e4f4ee;
-  font-size: 14px;
-}
-
-.auth-card-wrap {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 32px 24px;
-}
-
-.auth-card {
-  width: min(440px, 100%);
-  background: white;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  padding: 28px;
-  box-shadow: 0 12px 32px #093f300d;
-}
-
-.tab-bar {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  background: #eff5f3;
-  padding: 4px;
-  border-radius: 10px;
-  gap: 4px;
-}
-
-.tab-btn {
-  border: none;
-  background: transparent;
-  padding: 8px 12px;
-  border-radius: 7px;
-  color: #466066;
-}
-
-.tab-btn.active {
-  background: white;
-  color: var(--g);
-  box-shadow: 0 1px 4px #00000012;
-}
-
 .password-wrap {
   position: relative;
   display: flex;
@@ -873,12 +796,6 @@ table.emr-table tbody tr:hover td {
 }
 
 @media (max-width: 950px) {
-  .auth-shell {
-    grid-template-columns: 1fr;
-  }
-  .auth-hero {
-    padding: 28px 24px;
-  }
   aside.sidebar {
     transform: translateX(-100%);
     transition: transform 0.2s ease;

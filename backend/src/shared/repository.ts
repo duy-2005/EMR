@@ -13,7 +13,6 @@ import {
   SubmissionStatus,
   UpdatePatientCaseInput,
   UserProfile,
-  UserRole,
 } from './types';
 
 export interface AuthSessionResult {
@@ -25,15 +24,6 @@ export interface EmrRepository {
   readonly mode: 'local' | 'supabase';
 
   // Auth & Users
-  registerUser(input: {
-    email: string;
-    password: string;
-    fullName: string;
-    studentCode?: string | null;
-    className?: string | null;
-    role: UserRole;
-  }): Promise<AuthSessionResult>;
-  loginUser(email: string, password: string): Promise<AuthSessionResult>;
   createOrResumeGuest(
     deviceId: string,
     role?: 'student' | 'pharmacist'
@@ -48,7 +38,6 @@ export interface EmrRepository {
     userId: string,
     patch: { fullName?: string; studentCode?: string | null; className?: string | null }
   ): Promise<UserProfile>;
-  listProfiles(): Promise<UserProfile[]>;
 
   // Reference & Catalogs
   getReference(): Promise<ReferenceMetadata>;

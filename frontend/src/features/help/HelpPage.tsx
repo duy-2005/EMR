@@ -7,23 +7,24 @@ export const HelpPage: React.FC = () => (
     <section className="card pad stack">
       <h2>1. Quy trình giải bài tập cho Sinh viên</h2>
       <p>
-        Đăng nhập bằng tài khoản sinh viên của bạn để vào không gian thực hành riêng (dữ liệu
-        lưu độc lập theo từng tài khoản trên Supabase / Backend).
+        Mở web là vào thẳng chế độ <b>Sinh viên</b> với không gian thực hành riêng theo từng
+        trình duyệt (không cần đăng ký tài khoản). Mọi chỉnh sửa trên bản thực hành không làm
+        thay đổi hồ sơ bệnh án gốc.
       </p>
       <p>
-        Mở mục <b>Tiến độ bài tập</b> để xem danh sách 25 ca lâm sàng, trạng thái (Chưa làm /
+        Mở mục <b>Tiến độ bài tập</b> để xem danh sách ca lâm sàng, trạng thái (Chưa làm /
         Đang nháp / Đã nộp / Đã chấm) và điểm số. Bấm <b>Làm bài</b> để chuyển sang ca tương ứng.
       </p>
       <p>
-        Đọc hồ sơ bệnh án, diễn biến 4 mốc, kết quả LIS (CKD-EPI 2021, Schwartz 2009,
-        Cockcroft–Gault) và sơ đồ PACS nếu có. Với ca đã ra viện, bấm{' '}
+        Đọc hồ sơ bệnh án, diễn biến theo từng mốc ngày, kết quả LIS (CKD-EPI 2021, Schwartz 2009,
+        Cockcroft–Gault) và hình ảnh PACS nếu có. Với ca đã ra viện, bấm{' '}
         <b>Thực hành theo mốc</b> để mở bản sao thực hành và thử kê đơn.
       </p>
       <p>
-        Trong mục <b>Bài tập thực hành</b>, điền <b>Nhận xét của sinh viên</b> và{' '}
-        <b>Nguồn đã tra cứu</b>, có thể <b>Lưu nháp</b> hoặc bấm <b>Nộp bài làm</b>. Sau khi
-        nộp, <b>Gợi ý tự đánh giá</b> sẽ tự động mở khóa và bạn có thể bấm{' '}
-        <b>In / Lưu PDF</b>.
+        Trong mục <b>Bài tập thực hành</b>, điền <b>Họ tên</b>, <b>Mã SV</b>, <b>Lớp</b>,{' '}
+        <b>Nhận xét của sinh viên</b> và <b>Nguồn đã tra cứu</b>, rồi bấm <b>Lưu nháp</b> hoặc{' '}
+        <b>Nộp bài làm</b>. Toàn bộ thao tác chỉnh sửa và cảnh báo CDSS đã gặp sẽ được gửi kèm
+        cho Giảng viên chấm bài. Bạn có thể bấm <b>In / Lưu PDF</b> để lưu bản cứng.
       </p>
     </section>
 
@@ -35,21 +36,29 @@ export const HelpPage: React.FC = () => (
         <span className="pill s2">Chặn · không cho lưu y lệnh</span>
       </div>
       <p>
-        Mọi lượt đánh giá, chấp nhận hoặc vượt cảnh báo đều được Backend ghi lại vào bảng{' '}
-        <code>cdss_logs</code> để giảng viên / dược sĩ theo dõi và xuất báo cáo CSV.
+        Chế độ <b>Dược sĩ</b> cho phép sao chép và tự tạo quy tắc CDSS thử nghiệm, nhưng{' '}
+        <b>không sửa/tắt/xóa được các quy tắc chuẩn</b> của hệ thống và chỉ xem lịch sử cảnh
+        báo của chính mình.
       </p>
     </section>
 
     <section className="card pad stack">
-      <h2>3. Dành cho Dược sĩ &amp; Giảng viên</h2>
+      <h2>3. Dành cho Giảng viên</h2>
       <p>
-        Tài khoản <b>Dược sĩ</b> quản lý quy tắc CDSS (tạo, sửa, sao chép, bật/tắt, xóa) và
-        xem toàn bộ lịch sử cảnh báo.
+        Bấm <b>Giảng viên 🔒</b> ở góc trên bên phải và nhập mật khẩu để mở đầy đủ quyền quản
+        trị:
       </p>
       <p>
-        Tài khoản <b>Giảng viên</b> có thêm màn hình <b>Chấm bài &amp; Thống kê</b> để lọc bài
-        nộp theo lớp/ca, xem chi tiết câu trả lời &amp; nguồn tra cứu, chấm điểm và phản hồi
-        trực tiếp cho sinh viên.
+        • <b>Ngân hàng đề &amp; Đáp án:</b> xem đề bài và đáp án / gợi ý chấm điểm (ẩn hoàn toàn
+        khỏi sinh viên).
+      </p>
+      <p>
+        • <b>Quản lý bệnh án:</b> thêm/sửa/xóa ca bệnh đa mốc theo ngày, chỉnh chỉ số theo dõi
+        chính (INR, CRP...), tải ảnh PACS thật lên Supabase Storage và cập nhật đề bài/đáp án.
+      </p>
+      <p>
+        • <b>Chấm bài &amp; Thống kê:</b> xem bài nộp, thời gian nộp/sửa, nhật ký thao tác &amp;
+        cảnh báo CDSS của sinh viên, chấm điểm, <b>Xuất CSV bảng điểm</b> và dọn bài đã chấm.
       </p>
       <div className="note">
         Hệ thống đào tạo sử dụng dữ liệu giả lập, không kết nối bệnh viện thật và không thay thế

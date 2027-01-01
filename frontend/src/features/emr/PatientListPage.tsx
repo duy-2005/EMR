@@ -299,7 +299,7 @@ export const PatientListPage: React.FC = () => {
         {error && <p className="pad error-text">{error}</p>}
 
         <DataTable
-          caption="Danh sách 25 bệnh án"
+          caption="Danh sách bệnh án"
           headers={[
             'Mã BA',
             'Người bệnh',

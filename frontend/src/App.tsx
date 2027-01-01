@@ -3,7 +3,6 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './components/AppShell';
 import { AppProvider } from './context/AppContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { AuthPage } from './features/auth/AuthPage';
 import { CdssLogsPage } from './features/cdss-admin/CdssLogsPage';
 import { CdssRulesPage } from './features/cdss-admin/CdssRulesPage';
 import { LisPage } from './features/emr/LisPage';
@@ -22,19 +21,13 @@ import { OrderModal } from './features/prescribing/OrderModal';
 import { TreatmentPage } from './features/prescribing/TreatmentPage';
 import { UserRole } from './types';
 
-const ProtectedRoute: React.FC<{
+const RoleGuard: React.FC<{
   children: React.ReactNode;
-  roles?: UserRole[];
+  roles: UserRole[];
 }> = ({ children, roles }) => {
-  const { user, loading } = useAuth();
-  if (loading) {
-    return <div className="pad">Đang kiểm tra phiên đăng nhập...</div>;
-  }
-  if (!user) {
-    return <Navigate to="/auth" replace />;
-  }
-  if (roles && !roles.includes(user.role)) {
-    return <Navigate to={user.role === 'pharmacist' ? '/cdss/rules' : '/'} replace />;
+  const { user } = useAuth();
+  if (!user || !roles.includes(user.role)) {
+    return <Navigate to={user?.role === 'pharmacist' ? '/cdss/rules' : '/'} replace />;
   }
   return <>{children}</>;
 };
@@ -50,83 +43,77 @@ const AppRoutes: React.FC = () => {
     );
   }
 
+  if (!user) {
+    return (
+      <div style={{ padding: 40, textAlign: 'center' }}>
+        <h2>Không thể kết nối Backend EMR-HUP</h2>
+        <p className="muted" style={{ marginTop: 8 }}>
+          Vui lòng đảm bảo server Backend đang chạy và thử tải lại trang.
+        </p>
+        <button
+          type="button"
+          className="primary"
+          style={{ marginTop: 14 }}
+          onClick={() => window.location.reload()}
+        >
+          Tải lại trang
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <Routes>
-      <Route path="/auth" element={user ? <Navigate to="/" replace /> : <AuthPage />} />
-      <Route
-        path="/*"
-        element={
-          user ? (
-            <>
-              <AppShell>
-                <Routes>
-                  <Route path="/" element={<PatientOverviewPage />} />
-                  <Route path="/patients" element={<PatientListPage />} />
-                  <Route path="/profile" element={<PatientProfilePage />} />
-                  <Route path="/treatment" element={<TreatmentPage />} />
-                  <Route path="/lis" element={<LisPage />} />
-                  <Route path="/pacs" element={<PacsPage />} />
-                  <Route path="/inventory" element={<InventoryPage />} />
-                  <Route path="/lookup" element={<DrugLookupPage />} />
-                  <Route path="/progress" element={<ExerciseListPage />} />
-                  <Route path="/exercises" element={<ExerciseDetailPage />} />
-                  <Route
-                    path="/cdss/rules"
-                    element={
-                      <ProtectedRoute roles={['pharmacist', 'lecturer', 'admin']}>
-                        <CdssRulesPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="/cdss/logs"
-                    element={
-                      <ProtectedRoute roles={['pharmacist', 'lecturer', 'admin']}>
-                        <CdssLogsPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="/instructor"
-                    element={
-                      <ProtectedRoute roles={['lecturer', 'admin']}>
-                        <InstructorDashboardPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="/instructor/patients"
-                    element={
-                      <ProtectedRoute roles={['lecturer', 'admin']}>
-                        <PatientManagerPage />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route path="/help" element={<HelpPage />} />
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                </Routes>
-              </AppShell>
-              <OrderModal />
-            </>
-          ) : (
-            <div style={{ padding: 40, textAlign: 'center' }}>
-              <h2>Không thể kết nối Backend EMR-HUP</h2>
-              <p className="muted" style={{ marginTop: 8 }}>
-                Vui lòng đảm bảo server Backend đang chạy và thử tải lại trang.
-              </p>
-              <button
-                type="button"
-                className="primary"
-                style={{ marginTop: 14 }}
-                onClick={() => window.location.reload()}
-              >
-                Tải lại trang
-              </button>
-            </div>
-          )
-        }
-      />
-    </Routes>
+    <>
+      <AppShell>
+        <Routes>
+          <Route path="/" element={<PatientOverviewPage />} />
+          <Route path="/patients" element={<PatientListPage />} />
+          <Route path="/profile" element={<PatientProfilePage />} />
+          <Route path="/treatment" element={<TreatmentPage />} />
+          <Route path="/lis" element={<LisPage />} />
+          <Route path="/pacs" element={<PacsPage />} />
+          <Route path="/inventory" element={<InventoryPage />} />
+          <Route path="/lookup" element={<DrugLookupPage />} />
+          <Route path="/progress" element={<ExerciseListPage />} />
+          <Route path="/exercises" element={<ExerciseDetailPage />} />
+          <Route
+            path="/cdss/rules"
+            element={
+              <RoleGuard roles={['pharmacist', 'lecturer', 'admin']}>
+                <CdssRulesPage />
+              </RoleGuard>
+            }
+          />
+          <Route
+            path="/cdss/logs"
+            element={
+              <RoleGuard roles={['pharmacist', 'lecturer', 'admin']}>
+                <CdssLogsPage />
+              </RoleGuard>
+            }
+          />
+          <Route
+            path="/instructor"
+            element={
+              <RoleGuard roles={['lecturer', 'admin']}>
+                <InstructorDashboardPage />
+              </RoleGuard>
+            }
+          />
+          <Route
+            path="/instructor/patients"
+            element={
+              <RoleGuard roles={['lecturer', 'admin']}>
+                <PatientManagerPage />
+              </RoleGuard>
+            }
+          />
+          <Route path="/help" element={<HelpPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </AppShell>
+      <OrderModal />
+    </>
   );
 };
 

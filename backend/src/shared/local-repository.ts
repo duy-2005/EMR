@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env';
 import { EmrRepository, AuthSessionResult } from './repository';
@@ -24,9 +23,7 @@ import {
   UserRole,
 } from './types';
 
-interface LocalUserRow extends UserProfile {
-  passwordHash: string;
-}
+type LocalUserRow = UserProfile;
 
 interface RawSeedFile {
   patients: Array<Omit<PatientRecord, 'id'>>;
@@ -110,48 +107,15 @@ export class LocalRepository implements EmrRepository {
   }
 
   private seedDemoUsers() {
-    const hash = bcrypt.hashSync('Password123!', 10);
-    const demos: Array<{
-      id: string;
-      email: string;
-      fullName: string;
-      studentCode: string | null;
-      className: string | null;
-      role: UserRole;
-    }> = [
-      {
-        id: 'demo-student-1',
-        email: 'student@hup.edu.vn',
-        fullName: 'Nguyễn Minh Quân',
-        studentCode: '2201001',
-        className: 'Dược K77A',
-        role: 'student',
-      },
-      {
-        id: 'demo-pharmacist-1',
-        email: 'pharmacist@hup.edu.vn',
-        fullName: 'DS. Nguyễn Thu Hương',
-        studentCode: 'DS01',
-        className: null,
-        role: 'pharmacist',
-      },
-      {
-        id: 'demo-lecturer-1',
-        email: 'lecturer@hup.edu.vn',
-        fullName: 'TS. Trần Thị Lan',
-        studentCode: 'GV01',
-        className: 'Bộ môn Dược lâm sàng',
-        role: 'lecturer',
-      },
-    ];
-
-    for (const d of demos) {
-      this.users.set(d.id, {
-        ...d,
-        passwordHash: hash,
-        createdAt: new Date().toISOString(),
-      });
-    }
+    this.users.set('lecturer-default', {
+      id: 'lecturer-default',
+      email: 'lecturer@emr-hup.local',
+      fullName: 'Giảng viên EMR-HUP',
+      studentCode: 'GV01',
+      className: 'Bộ môn Dược lâm sàng',
+      role: 'lecturer',
+      createdAt: new Date().toISOString(),
+    });
   }
 
   private toPublicUser(u: LocalUserRow): UserProfile {
@@ -168,7 +132,7 @@ export class LocalRepository implements EmrRepository {
 
   private signToken(
     user: UserProfile,
-    kind: 'guest' | 'lecturer' | 'user' = 'user'
+    kind: 'guest' | 'lecturer'
   ): string {
     return jwt.sign(
       { sub: user.id, role: user.role, email: user.email, kind },
@@ -188,50 +152,6 @@ export class LocalRepository implements EmrRepository {
     return cleaned || crypto.randomUUID().replace(/-/g, '').slice(0, 16);
   }
 
-  async registerUser(input: {
-    email: string;
-    password: string;
-    fullName: string;
-    studentCode?: string | null;
-    className?: string | null;
-    role: UserRole;
-  }): Promise<AuthSessionResult> {
-    const emailNorm = input.email.trim().toLowerCase();
-    for (const u of this.users.values()) {
-      if (u.email.toLowerCase() === emailNorm) {
-        throw new AppError(409, 'Email này đã được đăng ký.');
-      }
-    }
-    const id = `usr-${crypto.randomUUID()}`;
-    const userRow: LocalUserRow = {
-      id,
-      email: emailNorm,
-      fullName: input.fullName.trim(),
-      studentCode: input.studentCode?.trim() || null,
-      className: input.className?.trim() || null,
-      role: input.role,
-      passwordHash: await bcrypt.hash(input.password, 10),
-      createdAt: new Date().toISOString(),
-    };
-    this.users.set(id, userRow);
-    const pub = this.toPublicUser(userRow);
-    return { token: this.signToken(pub), user: pub };
-  }
-
-  async loginUser(email: string, password: string): Promise<AuthSessionResult> {
-    const emailNorm = email.trim().toLowerCase();
-    const userRow = Array.from(this.users.values()).find((u) => u.email.toLowerCase() === emailNorm);
-    if (!userRow) {
-      throw new AppError(401, 'Email hoặc mật khẩu không đúng.');
-    }
-    const ok = await bcrypt.compare(password, userRow.passwordHash);
-    if (!ok) {
-      throw new AppError(401, 'Email hoặc mật khẩu không đúng.');
-    }
-    const pub = this.toPublicUser(userRow);
-    return { token: this.signToken(pub, 'user'), user: pub };
-  }
-
   async createOrResumeGuest(
     deviceId: string,
     role: 'student' | 'pharmacist' = 'student'
@@ -247,7 +167,6 @@ export class LocalRepository implements EmrRepository {
         studentCode: null,
         className: null,
         role: 'student',
-        passwordHash: '',
         createdAt: new Date().toISOString(),
       };
       this.users.set(id, userRow);
@@ -278,7 +197,7 @@ export class LocalRepository implements EmrRepository {
     if (!this.verifyPasswordExact(password, env.lecturerPassword)) {
       throw new AppError(401, 'Mật khẩu giảng viên không đúng.');
     }
-    const lec = this.users.get('demo-lecturer-1');
+    const lec = this.users.get('lecturer-default');
     if (!lec) throw new AppError(500, 'Chưa khởi tạo tài khoản giảng viên.');
     const pub = this.toPublicUser(lec);
     return { token: this.signToken(pub, 'lecturer'), user: pub };
@@ -289,9 +208,11 @@ export class LocalRepository implements EmrRepository {
       const payload = jwt.verify(token, env.jwtSecret) as {
         sub?: string;
         role?: UserRole;
-        kind?: 'guest' | 'lecturer' | 'user';
+        kind?: 'guest' | 'lecturer';
       };
-      if (!payload.sub) return null;
+      if (!payload.sub || (payload.kind !== 'guest' && payload.kind !== 'lecturer')) {
+        return null;
+      }
       const userRow = this.users.get(payload.sub);
       if (!userRow) return null;
       const pub = this.toPublicUser(userRow);
@@ -300,10 +221,7 @@ export class LocalRepository implements EmrRepository {
           payload.role === 'pharmacist' ? 'pharmacist' : 'student';
         return { ...pub, role: guestRole };
       }
-      if (payload.kind === 'lecturer') {
-        if (!['lecturer', 'admin'].includes(pub.role)) return null;
-        return pub;
-      }
+      if (!['lecturer', 'admin'].includes(pub.role)) return null;
       return pub;
     } catch {
       return null;
@@ -320,10 +238,6 @@ export class LocalRepository implements EmrRepository {
     if (patch.studentCode !== undefined) u.studentCode = patch.studentCode?.trim() || null;
     if (patch.className !== undefined) u.className = patch.className?.trim() || null;
     return this.toPublicUser(u);
-  }
-
-  async listProfiles(): Promise<UserProfile[]> {
-    return Array.from(this.users.values()).map((u) => this.toPublicUser(u));
   }
 
   async getReference(): Promise<ReferenceMetadata> {

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env';
-import { getSupabaseAdmin, getSupabaseAuthClient } from '../config/supabase';
+import { getSupabaseAdmin } from '../config/supabase';
 import { AppError } from './local-repository';
 import { AuthSessionResult, EmrRepository } from './repository';
 import {
@@ -150,62 +150,6 @@ export class SupabaseRepository implements EmrRepository {
     };
   }
 
-  async registerUser(input: {
-    email: string;
-    password: string;
-    fullName: string;
-    studentCode?: string | null;
-    className?: string | null;
-    role: UserRole;
-  }): Promise<AuthSessionResult> {
-    const admin = getSupabaseAdmin();
-    const authClient = getSupabaseAuthClient();
-
-    const created = await admin.auth.admin.createUser({
-      email: input.email.trim().toLowerCase(),
-      password: input.password,
-      email_confirm: true,
-      user_metadata: {
-        full_name: input.fullName.trim(),
-        student_code: input.studentCode?.trim() || '',
-        class_name: input.className?.trim() || '',
-        role: input.role,
-      },
-    });
-    if (created.error || !created.data.user) {
-      const msg = created.error?.message || 'Không thể đăng ký tài khoản.';
-      throw new AppError(msg.toLowerCase().includes('already') ? 409 : 400, msg);
-    }
-
-    const signed = await authClient.auth.signInWithPassword({
-      email: input.email.trim().toLowerCase(),
-      password: input.password,
-    });
-    if (signed.error || !signed.data.session) {
-      throw new AppError(500, signed.error?.message || 'Đăng ký thành công nhưng chưa tạo được phiên đăng nhập.');
-    }
-
-    const profRes = await admin.from('profiles').select('*').eq('id', created.data.user.id).single();
-    const profile = this.mapProfile(assertDb(profRes, 'Tải hồ sơ người dùng'));
-    return { token: signed.data.session.access_token, user: profile };
-  }
-
-  async loginUser(email: string, password: string): Promise<AuthSessionResult> {
-    const authClient = getSupabaseAuthClient();
-    const admin = getSupabaseAdmin();
-
-    const signed = await authClient.auth.signInWithPassword({
-      email: email.trim().toLowerCase(),
-      password,
-    });
-    if (signed.error || !signed.data.session || !signed.data.user) {
-      throw new AppError(401, 'Email hoặc mật khẩu không đúng.');
-    }
-    const profRes = await admin.from('profiles').select('*').eq('id', signed.data.user.id).single();
-    const profile = this.mapProfile(assertDb(profRes, 'Tải hồ sơ người dùng'));
-    return { token: signed.data.session.access_token, user: profile };
-  }
-
   private signAppToken(
     userId: string,
     role: UserRole,
@@ -344,38 +288,28 @@ export class SupabaseRepository implements EmrRepository {
 
   async verifyToken(token: string): Promise<UserProfile | null> {
     const admin = getSupabaseAdmin();
-
-    // 1. Try app-issued JWT first (guest / quick lecturer session)
     try {
       const payload = jwt.verify(token, env.jwtSecret) as {
         sub?: string;
         role?: UserRole;
         kind?: 'guest' | 'lecturer';
       };
-      if (payload?.sub && (payload.kind === 'guest' || payload.kind === 'lecturer')) {
-        const profRes = await admin.from('profiles').select('*').eq('id', payload.sub).maybeSingle();
-        if (profRes.error || !profRes.data) return null;
-        const profile = this.mapProfile(profRes.data);
-        if (payload.kind === 'guest') {
-          const guestRole: 'student' | 'pharmacist' =
-            payload.role === 'pharmacist' ? 'pharmacist' : 'student';
-          return { ...profile, role: guestRole };
-        }
-        if (payload.kind === 'lecturer') {
-          if (!['lecturer', 'admin'].includes(profile.role)) return null;
-          return { ...profile, role: profile.role };
-        }
+      if (!payload?.sub || (payload.kind !== 'guest' && payload.kind !== 'lecturer')) {
+        return null;
       }
+      const profRes = await admin.from('profiles').select('*').eq('id', payload.sub).maybeSingle();
+      if (profRes.error || !profRes.data) return null;
+      const profile = this.mapProfile(profRes.data);
+      if (payload.kind === 'guest') {
+        const guestRole: 'student' | 'pharmacist' =
+          payload.role === 'pharmacist' ? 'pharmacist' : 'student';
+        return { ...profile, role: guestRole };
+      }
+      if (!['lecturer', 'admin'].includes(profile.role)) return null;
+      return profile;
     } catch {
-      // Not an app-issued JWT -> fallback to Supabase Auth JWT verification
+      return null;
     }
-
-    // 2. Fallback to standard Supabase Auth token
-    const { data, error } = await admin.auth.getUser(token);
-    if (error || !data.user) return null;
-    const profRes = await admin.from('profiles').select('*').eq('id', data.user.id).maybeSingle();
-    if (profRes.error || !profRes.data) return null;
-    return this.mapProfile(profRes.data);
   }
 
   async updateUserProfile(
@@ -389,12 +323,6 @@ export class SupabaseRepository implements EmrRepository {
     if (patch.className !== undefined) updateBody.class_name = patch.className?.trim() || null;
     const res = await admin.from('profiles').update(updateBody).eq('id', userId).select('*').single();
     return this.mapProfile(assertDb(res, 'Cập nhật hồ sơ'));
-  }
-
-  async listProfiles(): Promise<UserProfile[]> {
-    const admin = getSupabaseAdmin();
-    const res = await admin.from('profiles').select('*').order('created_at', { ascending: false });
-    return assertDb(res, 'Danh sách người dùng').map((r) => this.mapProfile(r));
   }
 
   async getReference(): Promise<ReferenceMetadata> {

@@ -8,7 +8,6 @@ export type DataMode = 'supabase' | 'local';
 const rawNodeEnv = process.env.NODE_ENV || 'development';
 const rawDataMode = (process.env.DATA_MODE || 'supabase').toLowerCase();
 const supabaseUrl = (process.env.SUPABASE_URL || '').trim();
-const supabaseAnonKey = (process.env.SUPABASE_ANON_KEY || '').trim();
 const supabaseServiceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
 
 let effectiveMode: DataMode;
@@ -28,9 +27,7 @@ if (rawDataMode === 'local') {
   effectiveMode = 'local';
 }
 
-const jwtSecret =
-  (process.env.JWT_SECRET || process.env.LOCAL_JWT_SECRET || '').trim() ||
-  'dev-emr-hup-secret-change-me';
+const jwtSecret = (process.env.JWT_SECRET || '').trim() || 'dev-emr-hup-secret-change-me';
 const lecturerPassword = (process.env.LECTURER_PASSWORD || '').trim() || 'HUP@2026';
 
 if (rawNodeEnv === 'production') {
@@ -53,10 +50,7 @@ export const env = {
     .map((s) => s.trim())
     .filter(Boolean),
   supabaseUrl,
-  supabaseAnonKey: supabaseAnonKey || supabaseServiceRoleKey,
   supabaseServiceRoleKey,
   jwtSecret,
-  localJwtSecret: jwtSecret,
   lecturerPassword,
-  allowRoleSelectionOnRegister: rawNodeEnv !== 'production' || process.env.ALLOW_ROLE_SELECTION === 'true',
 };
