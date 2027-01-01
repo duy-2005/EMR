@@ -198,9 +198,11 @@ aside.sidebar {
 
 .foot {
   margin-top: auto;
-  padding: 16px 10px 0;
+  padding: 14px 8px 4px;
   color: #b5d6ca;
-  font-size: 12px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  overflow-wrap: break-word;
   border-top: 1px solid #ffffff1a;
 }
 

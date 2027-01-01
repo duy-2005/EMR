@@ -7,9 +7,9 @@ export const HelpPage: React.FC = () => (
     <section className="card pad stack">
       <h2>1. Quy trình giải bài tập cho Sinh viên</h2>
       <p>
-        Mở web là vào thẳng chế độ <b>Sinh viên</b> với không gian thực hành riêng theo từng
-        trình duyệt (không cần đăng ký tài khoản). Mọi chỉnh sửa trên bản thực hành không làm
-        thay đổi hồ sơ bệnh án gốc.
+        Mở web là vào thẳng chế độ <b>Bác sĩ</b> (sinh viên đóng vai trải nghiệm Bác sĩ và
+        Dược sĩ) với không gian thực hành riêng theo từng trình duyệt (không cần đăng ký tài
+        khoản). Mọi chỉnh sửa trên bản thực hành không làm thay đổi hồ sơ bệnh án gốc.
       </p>
       <p>
         Mở mục <b>Tiến độ bài tập</b> để xem danh sách ca lâm sàng, trạng thái (Chưa làm /

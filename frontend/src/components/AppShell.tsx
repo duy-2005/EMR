@@ -30,7 +30,7 @@ const PAGE_TITLES: Record<string, string> = {
 };
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, serverMode, switchRole, loginLecturer, exitLecturer } = useAuth();
+  const { user, switchRole, loginLecturer, exitLecturer } = useAuth();
   const { patientsList, setPatientCode, pickerOpen, setPickerOpen, toast } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState('');
@@ -60,7 +60,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         if (location.pathname.startsWith('/cdss') || location.pathname.startsWith('/instructor')) {
           navigate('/');
         }
-        toast('Đã chuyển sang chế độ Sinh viên.', 's0');
+        toast('Đã chuyển sang chế độ Bác sĩ.', 's0');
       }
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Không thể chuyển vai trò.', 's2');
@@ -92,7 +92,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
     try {
       await exitLecturer();
       navigate('/');
-      toast('Đã thoát chế độ Giảng viên, quay về Sinh viên.', 's0');
+      toast('Đã thoát chế độ Giảng viên, quay về chế độ Bác sĩ.', 's0');
     } finally {
       setSwitching(false);
     }
@@ -158,7 +158,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </div>
         </div>
 
-        <div className="cap">{isPharmacistOnly ? 'Dược lâm sàng & CDSS' : 'Bệnh án mô phỏng'}</div>
+        <div className="cap">{isPharmacistOnly ? 'Dược lâm sàng & CDSS' : 'Bệnh án điện tử mô phỏng'}</div>
         {clinicalNav.map((item) => (
           <NavLink
             key={item.to}
@@ -186,9 +186,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         ))}
 
         <div className="foot">
-          <div>● Môi trường {serverMode === 'supabase' ? 'Supabase' : 'Local Demo'}</div>
-          <small style={{ color: '#9cc7b8', marginTop: 4 }}>
-            Chỉ dùng cho đào tạo dược lâm sàng
+          <div>
+            Tác giả và bản quyền bởi PGS.TS. Nguyễn Thành Hải, Trường Đại học Dược Hà Nội
+          </div>
+          <small style={{ color: '#9cc7b8', marginTop: 6 }}>
+            Chỉ dùng cho đào tạo dược sĩ về lĩnh vực chuyển đổi số trong dược bệnh viện.
           </small>
         </div>
       </aside>
@@ -232,7 +234,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 disabled={switching}
                 onClick={() => handleSwitch('student')}
               >
-                Sinh viên
+                Bác sĩ
               </button>
               <button
                 type="button"
