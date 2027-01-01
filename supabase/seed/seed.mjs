@@ -58,6 +58,7 @@ async function main() {
   console.log(`✓ drug_classes: ${classRows.length}`);
 
   // 2. Drugs stock
+  const validClassIndices = new Set(seedData.drugClasses.map((c) => c.classIndex));
   const stockRows = seedData.drugsStock.map((s) => ({
     stock_index: s.stockIndex,
     service_code: s.serviceCode,
@@ -67,7 +68,7 @@ async function main() {
     category: s.category,
     packaging: s.packaging,
     warehouse: s.warehouse,
-    class_index: s.classIndex,
+    class_index: s.classIndex != null && validClassIndices.has(s.classIndex) ? s.classIndex : null,
   }));
   await batchUpsert('drugs_stock', stockRows, { onConflict: 'stock_index' }, 500);
   console.log(`✓ drugs_stock: ${stockRows.length}`);

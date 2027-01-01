@@ -239,7 +239,7 @@ const drugsStock = data.stock.map((row, i) => ({
   category: row[4] || '',
   packaging: row[5] || '',
   warehouse: row[6] || '',
-  classIndex: data.mapDrug[i] ?? null,
+  classIndex: data.mapDrug[i] != null && data.mapDrug[i] >= 0 ? data.mapDrug[i] : null,
 }));
 
 const seedPayload = {

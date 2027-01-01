@@ -364,3 +364,10 @@ create policy "cdss_logs_select_own_or_staff" on public.cdss_logs
 drop policy if exists "cdss_logs_insert_own" on public.cdss_logs;
 create policy "cdss_logs_insert_own" on public.cdss_logs
   for insert with check (user_id = auth.uid());
+
+-- Explicit grants for Supabase roles (RLS still enforces row-level access for authenticated)
+grant usage on schema public to anon, authenticated, service_role;
+grant all privileges on all tables in schema public to service_role;
+grant all privileges on all sequences in schema public to service_role;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;

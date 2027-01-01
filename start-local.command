@@ -33,7 +33,7 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 echo "[+] Khởi động Backend tại http://localhost:4000 ..."
-(cd "$ROOT_DIR/backend" && DATA_MODE=local npm run dev) &
+(cd "$ROOT_DIR/backend" && npm run dev) &
 BACK_PID=$!
 
 echo "[+] Khởi động Frontend tại http://localhost:5173 ..."
