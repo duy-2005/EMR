@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import cors from 'cors';
 import express, { Express } from 'express';
 import helmet from 'helmet';
@@ -20,20 +22,42 @@ export function createApp(repo: EmrRepository): Express {
 
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use(helmet());
   app.use(
-    cors({
-      origin: (origin, callback) => {
-        if (!origin) return callback(null, true);
-        if (env.nodeEnv !== 'production' && env.corsOrigins.includes('*')) {
-          return callback(null, true);
-        }
-        if (env.corsOrigins.includes(origin)) {
-          return callback(null, true);
-        }
-        return callback(new Error(`CORS origin not allowed: ${origin}`));
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", 'data:', 'blob:', 'https:'],
+          connectSrc: ["'self'", 'https:'],
+          fontSrc: ["'self'", 'data:'],
+          objectSrc: ["'none'"],
+          frameAncestors: ["'none'"],
+        },
       },
-      credentials: true,
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    })
+  );
+  app.use(
+    cors((req, callback) => {
+      const origin = req.header('Origin');
+      if (!origin) return callback(null, { origin: true, credentials: true });
+      const host = req.header('x-forwarded-host') || req.header('host');
+      try {
+        if (host && new URL(origin).host === host) {
+          return callback(null, { origin: true, credentials: true });
+        }
+      } catch {
+        // ignore invalid origin
+      }
+      if (env.nodeEnv !== 'production' && env.corsOrigins.includes('*')) {
+        return callback(null, { origin: true, credentials: true });
+      }
+      if (env.corsOrigins.includes(origin)) {
+        return callback(null, { origin: true, credentials: true });
+      }
+      return callback(new Error(`CORS origin not allowed: ${origin}`));
     })
   );
   app.use(express.json({ limit: '10mb' }));
@@ -80,6 +104,22 @@ export function createApp(repo: EmrRepository): Express {
   app.use('/api/*', (_req, res) => {
     res.status(404).json({ error: 'Endpoint không tồn tại.' });
   });
+
+  // Serve built Frontend SPA on the same origin (single-service deploy on Render)
+  const frontendDistDir = path.resolve(__dirname, '../../frontend/dist');
+  const frontendIndexHtml = path.join(frontendDistDir, 'index.html');
+  if (fs.existsSync(frontendIndexHtml)) {
+    app.use(
+      express.static(frontendDistDir, {
+        index: false,
+        maxAge: '7d',
+      })
+    );
+    app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(frontendIndexHtml);
+    });
+  }
 
   app.use(errorHandler);
   return app;
