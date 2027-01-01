@@ -29,6 +29,7 @@ interface AppContextValue {
   patientsList: PatientListItem[];
   pharmacyMeta: PharmacyMeta | null;
   refreshPatient: (code?: string) => Promise<void>;
+  refreshPatientsList: () => Promise<void>;
   setPatientStateDirect: (st: EffectivePatientState) => void;
   startPracticeAt: (frameIndex: number) => Promise<EffectivePatientState | null>;
   toast: (message: string, tone?: ToastState['tone']) => void;
@@ -87,6 +88,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     []
   );
 
+  const refreshPatientsList = useCallback(async () => {
+    if (!user) return;
+    try {
+      const res = await apiRequest<{ items: PatientListItem[] }>('/api/patients');
+      setPatientsList(res.items);
+    } catch {
+      // ignore
+    }
+  }, [user]);
+
   useEffect(() => {
     if (!user) {
       setPatientState(null);
@@ -94,13 +105,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setPharmacyMeta(null);
       return;
     }
-    apiRequest<{ items: PatientListItem[] }>('/api/patients')
-      .then((res) => setPatientsList(res.items))
-      .catch(() => {});
+    refreshPatientsList();
     apiRequest<PharmacyMeta>('/api/pharmacy/meta')
       .then(setPharmacyMeta)
       .catch(() => {});
-  }, [user]);
+  }, [refreshPatientsList, user]);
 
   useEffect(() => {
     if (!user) return;
@@ -155,6 +164,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         patientsList,
         pharmacyMeta,
         refreshPatient,
+        refreshPatientsList,
         setPatientStateDirect: setPatientState,
         startPracticeAt,
         toast,

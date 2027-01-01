@@ -22,10 +22,11 @@ const PAGE_TITLES: Record<string, string> = {
   '/inventory': 'Kho thuốc',
   '/lookup': 'Tra cứu thuốc',
   '/exercises': 'Bài tập thực hành',
-  '/progress': 'Tiến độ 25 bài tập',
+  '/progress': 'Tiến độ bài tập',
   '/cdss/rules': 'Quy tắc CDSS',
   '/cdss/logs': 'Lịch sử cảnh báo',
   '/instructor': 'Quản lý & Chấm bài',
+  '/instructor/patients': 'Quản lý bệnh án',
   '/help': 'Hướng dẫn',
 };
 
@@ -62,7 +63,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   const studyNav: NavItem[] = [
     { to: '/lookup', label: 'Tra cứu thuốc', icon: 7 },
-    ...(!isPharmacistOnly
+    ...(user.role === 'student'
       ? [
           { to: '/progress', label: 'Tiến độ bài tập', icon: 21 },
           { to: '/exercises', label: 'Bài tập thực hành', icon: 7 },
@@ -70,6 +71,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       : []),
     ...(isLecturer
       ? [
+          { to: '/exercises', label: 'Ngân hàng đề & Đáp án', icon: 7 },
+          { to: '/instructor/patients', label: 'Quản lý bệnh án', icon: 2 },
           { to: '/instructor', label: 'Chấm bài & Thống kê', icon: 8 },
           { to: '/cdss/rules', label: 'Quy tắc CDSS', icon: 6 },
           { to: '/cdss/logs', label: 'Lịch sử cảnh báo', icon: 8 },
@@ -193,7 +196,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
       <ModalDialog
         open={pickerOpen}
-        title="Chọn trong 25 bệnh án"
+        title={`Chọn trong ${patientsList.length} bệnh án`}
         onClose={() => setPickerOpen(false)}
       >
         <input

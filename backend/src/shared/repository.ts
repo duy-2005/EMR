@@ -2,6 +2,7 @@ import {
   CdssCondition,
   CdssLogItem,
   CdssRule,
+  CreatePatientCaseInput,
   DrugClassItem,
   DrugStockItem,
   ExerciseItem,
@@ -10,6 +11,7 @@ import {
   PracticeState,
   ReferenceMetadata,
   SubmissionStatus,
+  UpdatePatientCaseInput,
   UserProfile,
   UserRole,
 } from './types';
@@ -47,6 +49,14 @@ export interface EmrRepository {
   // Patients & Practice States
   getPatients(): Promise<PatientRecord[]>;
   getPatientByCode(code: string): Promise<PatientRecord | null>;
+  createPatientCase(
+    input: CreatePatientCaseInput
+  ): Promise<{ patient: PatientRecord; exercise: ExerciseItem }>;
+  updatePatientCase(
+    code: string,
+    patch: UpdatePatientCaseInput
+  ): Promise<{ patient: PatientRecord; exercise: ExerciseItem } | null>;
+  deletePatientCase(code: string): Promise<boolean>;
   getPracticeState(userId: string, patientId: string): Promise<PracticeState | null>;
   upsertPracticeState(state: PracticeState): Promise<PracticeState>;
   deletePracticeState(userId: string, patientId: string): Promise<void>;

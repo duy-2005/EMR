@@ -195,5 +195,68 @@ describe('EMR-HUP API integration', () => {
       .set('Authorization', `Bearer ${phToken}`);
     expect(logsRes.status).toBe(200);
     expect(logsRes.body.total).toBeGreaterThanOrEqual(1);
+
+    // 13. Student cannot create patient case (403)
+    const studentCreatePatient = await request(app)
+      .post('/api/patients')
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({
+        name: 'Bệnh nhân test quyền',
+        sex: 'Nam',
+        age: 50,
+        weight: 60,
+        height: 165,
+        dx: 'I10 • Tăng huyết áp',
+        ward: 'Nội tim mạch',
+        admitDate: '2026-12-30',
+      });
+    expect(studentCreatePatient.status).toBe(403);
+
+    // 14. Lecturer can create, update, and delete a patient case + exercise
+    const createdCase = await request(app)
+      .post('/api/patients')
+      .set('Authorization', `Bearer ${lecToken}`)
+      .send({
+        name: 'Ngô Văn Test',
+        sex: 'Nam',
+        age: 62,
+        weight: 68,
+        height: 170,
+        dx: 'I10 • Tăng huyết áp|E11 • Đái tháo đường típ 2',
+        allergies: 'Penicillin',
+        ward: 'Nội tim mạch',
+        story: 'Vào viện kiểm tra huyết áp.',
+        admitDate: '2026-12-30',
+        defaultMeds: [['Amlodipin', '5 mg', 'Uống', 'Buổi sáng']],
+        exercise: {
+          title: 'Đánh giá phác đồ hạ áp',
+          prompt: 'Nhận xét đơn thuốc hiện tại của bệnh nhân.',
+          selfAssessmentHint: 'Kiểm tra mục tiêu huyết áp và phối hợp thuốc.',
+        },
+      });
+    expect(createdCase.status).toBe(201);
+    expect(createdCase.body.patient.code).toBe('BA-26026');
+
+    const afterCreateList = await request(app)
+      .get('/api/patients')
+      .set('Authorization', `Bearer ${lecToken}`);
+    expect(afterCreateList.body.total).toBe(26);
+
+    const updatedCase = await request(app)
+      .patch('/api/patients/BA-26026')
+      .set('Authorization', `Bearer ${lecToken}`)
+      .send({ ward: 'Tim mạch can thiệp' });
+    expect(updatedCase.status).toBe(200);
+    expect(updatedCase.body.patient.ward).toBe('Tim mạch can thiệp');
+
+    const delCase = await request(app)
+      .delete('/api/patients/BA-26026')
+      .set('Authorization', `Bearer ${lecToken}`);
+    expect(delCase.status).toBe(200);
+
+    const afterDelList = await request(app)
+      .get('/api/patients')
+      .set('Authorization', `Bearer ${lecToken}`);
+    expect(afterDelList.body.total).toBe(25);
   });
 });

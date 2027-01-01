@@ -275,9 +275,19 @@ drop policy if exists "patients_read_authenticated" on public.patients;
 create policy "patients_read_authenticated" on public.patients
   for select using (auth.role() = 'authenticated');
 
+drop policy if exists "patients_manage_staff" on public.patients;
+create policy "patients_manage_staff" on public.patients
+  for all using (public.current_user_role() in ('lecturer', 'admin'))
+  with check (public.current_user_role() in ('lecturer', 'admin'));
+
 drop policy if exists "frames_read_authenticated" on public.clinical_frames;
 create policy "frames_read_authenticated" on public.clinical_frames
   for select using (auth.role() = 'authenticated');
+
+drop policy if exists "frames_manage_staff" on public.clinical_frames;
+create policy "frames_manage_staff" on public.clinical_frames
+  for all using (public.current_user_role() in ('lecturer', 'admin'))
+  with check (public.current_user_role() in ('lecturer', 'admin'));
 
 drop policy if exists "drug_classes_read_authenticated" on public.drug_classes;
 create policy "drug_classes_read_authenticated" on public.drug_classes
@@ -301,10 +311,15 @@ create policy "cdss_rules_manage_staff" on public.cdss_rules
   for all using (public.current_user_role() in ('pharmacist', 'lecturer', 'admin'))
   with check (public.current_user_role() in ('pharmacist', 'lecturer', 'admin'));
 
--- Exercises: hints protected via backend API; allow staff read directly
+-- Exercises: hints protected via backend API; allow staff manage directly
 drop policy if exists "exercises_read_staff" on public.exercises;
 create policy "exercises_read_staff" on public.exercises
   for select using (public.current_user_role() in ('lecturer', 'admin'));
+
+drop policy if exists "exercises_manage_staff" on public.exercises;
+create policy "exercises_manage_staff" on public.exercises
+  for all using (public.current_user_role() in ('lecturer', 'admin'))
+  with check (public.current_user_role() in ('lecturer', 'admin'));
 
 -- Practice states: owner only (lecturer/admin can view)
 drop policy if exists "practice_select_own_or_lecturer" on public.student_practice_states;

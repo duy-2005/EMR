@@ -54,7 +54,7 @@ export const ExerciseListPage: React.FC = () => {
 
   return (
     <>
-      <h1>Tiến độ 25 ca bài tập</h1>
+      <h1>Tiến độ {stats.total} ca bài tập</h1>
 
       <div className="stats">
         <div className="card stat">

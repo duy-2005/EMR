@@ -6,6 +6,7 @@ import {
   CdssLogItem,
   CdssRule,
   ClinicalFrame,
+  CreatePatientCaseInput,
   DrugClassItem,
   DrugStockItem,
   ExerciseItem,
@@ -14,6 +15,7 @@ import {
   PracticeState,
   ReferenceMetadata,
   SubmissionStatus,
+  UpdatePatientCaseInput,
   UserProfile,
   UserRole,
 } from './types';
@@ -126,6 +128,7 @@ export class SupabaseRepository implements EmrRepository {
       patientCode: patientCode || String(pJoin?.code || ''),
       exerciseTitle: exerciseTitle || (exJoin?.title ? String(exJoin.title) : undefined),
       caseIndex: caseIndex ?? (exJoin?.case_index != null ? Number(exJoin.case_index) : undefined),
+      selfAssessmentHint: exJoin?.self_assessment_hint ? String(exJoin.self_assessment_hint) : undefined,
       studentName: String(row.student_name || ''),
       studentCode: String(row.student_code || ''),
       answer: String(row.answer || ''),
@@ -309,6 +312,240 @@ export class SupabaseRepository implements EmrRepository {
       .order('frame_index', { ascending: true });
     const frames = assertDb(fRes, 'Tải mốc lâm sàng').map((r) => this.mapFrame(r));
     return this.mapPatient(pRes.data, frames);
+  }
+
+  async createPatientCase(
+    input: CreatePatientCaseInput
+  ): Promise<{ patient: PatientRecord; exercise: ExerciseItem }> {
+    const admin = getSupabaseAdmin();
+    const existingRes = await admin
+      .from('patients')
+      .select('case_index, code')
+      .order('case_index', { ascending: false });
+    const existingRows = assertDb(existingRes, 'Kiểm tra danh sách mã bệnh án');
+    const maxIndex = existingRows.reduce((m, r) => Math.max(m, Number(r.case_index)), -1);
+    const nextIndex = maxIndex + 1;
+    const code = (input.code?.trim() || `BA-26${String(nextIndex + 1).padStart(3, '0')}`).toUpperCase();
+
+    if (existingRows.some((r) => String(r.code).toUpperCase() === code)) {
+      throw new AppError(409, `Mã bệnh án ${code} đã tồn tại.`);
+    }
+
+    const defaultVital = input.defaultVital?.length === 5 ? input.defaultVital : [120, 80, 76, 98, 36.7];
+    const defaultLabs = input.defaultLabs?.length === 6 ? input.defaultLabs : [4.2, 80, 5.2, 138, 1.2, null];
+    const defaultMeds = input.defaultMeds ? input.defaultMeds : [];
+
+    const pInsert = await admin
+      .from('patients')
+      .insert({
+        case_index: nextIndex,
+        code,
+        name: input.name.trim(),
+        sex: input.sex,
+        age: Number(input.age),
+        weight: Number(input.weight),
+        height: Number(input.height),
+        dx: input.dx.trim(),
+        allergies: (input.allergies || '').trim(),
+        ward: input.ward.trim(),
+        story: (input.story || '').trim(),
+        pregnancy_week: input.pregnancyWeek ?? null,
+        admit_date: input.admitDate,
+        discharge_date: input.dischargeDate || null,
+        is_active: !input.dischargeDate,
+        history: (input.history || '').trim(),
+        prior_meds: (input.priorMeds || '').trim(),
+        focus_metric: (input.focusMetric || 'Creatinin').trim(),
+        focus_unit: (input.focusUnit || 'µmol/L').trim(),
+        clinical_tip: (input.clinicalTip || '').trim(),
+        default_meds: defaultMeds,
+        default_labs: defaultLabs,
+        default_vital: defaultVital,
+        has_pacs: Boolean(input.hasPacs),
+        pacs_finding: input.pacsFinding ?? null,
+      })
+      .select('*')
+      .single();
+    const pRow = assertDb(pInsert, 'Tạo bệnh án');
+
+    const framesInput: ClinicalFrame[] =
+      input.frames && input.frames.length > 0
+        ? input.frames.map((f, idx) => ({ ...f, frameIndex: idx }))
+        : [
+            {
+              frameIndex: 0,
+              day: input.admitDate,
+              hoursOffset: 0,
+              sampleTime: '08:00',
+              reportedTime: '08:45',
+              visitTime: '09:00',
+              vital: defaultVital,
+              labs: defaultLabs,
+              focusValue: null,
+              meds: defaultMeds,
+              stoppedMeds: [],
+              evalText: input.story || 'Tiếp nhận bệnh nhân mới.',
+              plan: 'Theo dõi diễn biến và đánh giá chỉ định thuốc.',
+            },
+          ];
+
+    const fInsert = await admin
+      .from('clinical_frames')
+      .insert(
+        framesInput.map((f) => ({
+          patient_id: pRow.id,
+          frame_index: f.frameIndex,
+          day: f.day,
+          hours_offset: f.hoursOffset,
+          sample_time: f.sampleTime,
+          reported_time: f.reportedTime,
+          visit_time: f.visitTime,
+          vital: f.vital,
+          labs: f.labs,
+          focus_value: f.focusValue,
+          meds: f.meds,
+          stopped_meds: f.stoppedMeds,
+          eval_text: f.evalText,
+          plan: f.plan,
+        }))
+      )
+      .select('*');
+    const frameRows = assertDb(fInsert, 'Tạo mốc lâm sàng');
+
+    const exInsert = await admin
+      .from('exercises')
+      .insert({
+        patient_id: pRow.id,
+        case_index: nextIndex,
+        title: input.exercise?.title?.trim() || `Rà soát ca lâm sàng ${pRow.name}`,
+        prompt:
+          input.exercise?.prompt?.trim() ||
+          'Đối chiếu bệnh sử, xét nghiệm và đơn thuốc của bệnh nhân để nhận xét tính hợp lý và an toàn dùng thuốc.',
+        self_assessment_hint: input.exercise?.selfAssessmentHint?.trim() || '',
+        demo_drug: input.exercise?.demoDrug?.trim() || null,
+        source_note: input.exercise?.sourceNote?.trim() || null,
+      })
+      .select('*')
+      .single();
+    const exRow = assertDb(exInsert, 'Tạo bài tập');
+
+    return {
+      patient: this.mapPatient(pRow, frameRows.map((r) => this.mapFrame(r))),
+      exercise: {
+        id: String(exRow.id),
+        patientId: String(exRow.patient_id),
+        patientCode: code,
+        caseIndex: Number(exRow.case_index),
+        title: String(exRow.title),
+        prompt: String(exRow.prompt),
+        selfAssessmentHint: String(exRow.self_assessment_hint || ''),
+        demoDrug: exRow.demo_drug ? String(exRow.demo_drug) : null,
+        sourceNote: exRow.source_note ? String(exRow.source_note) : null,
+      },
+    };
+  }
+
+  async updatePatientCase(
+    code: string,
+    patch: UpdatePatientCaseInput
+  ): Promise<{ patient: PatientRecord; exercise: ExerciseItem } | null> {
+    const admin = getSupabaseAdmin();
+    const existing = await this.getPatientByCode(code);
+    if (!existing) return null;
+
+    const pBody: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (patch.name !== undefined) pBody.name = patch.name.trim();
+    if (patch.sex !== undefined) pBody.sex = patch.sex;
+    if (patch.age !== undefined) pBody.age = Number(patch.age);
+    if (patch.weight !== undefined) pBody.weight = Number(patch.weight);
+    if (patch.height !== undefined) pBody.height = Number(patch.height);
+    if (patch.dx !== undefined) pBody.dx = patch.dx.trim();
+    if (patch.allergies !== undefined) pBody.allergies = patch.allergies.trim();
+    if (patch.ward !== undefined) pBody.ward = patch.ward.trim();
+    if (patch.story !== undefined) pBody.story = patch.story.trim();
+    if ('pregnancyWeek' in patch) pBody.pregnancy_week = patch.pregnancyWeek ?? null;
+    if (patch.admitDate !== undefined) pBody.admit_date = patch.admitDate;
+    if ('dischargeDate' in patch) {
+      pBody.discharge_date = patch.dischargeDate || null;
+      pBody.is_active = !patch.dischargeDate;
+    }
+    if (patch.history !== undefined) pBody.history = patch.history.trim();
+    if (patch.priorMeds !== undefined) pBody.prior_meds = patch.priorMeds.trim();
+    if (patch.focusMetric !== undefined) pBody.focus_metric = patch.focusMetric.trim();
+    if (patch.focusUnit !== undefined) pBody.focus_unit = patch.focusUnit.trim();
+    if (patch.clinicalTip !== undefined) pBody.clinical_tip = patch.clinicalTip.trim();
+    if (patch.defaultMeds !== undefined) pBody.default_meds = patch.defaultMeds;
+    if (patch.defaultLabs !== undefined) pBody.default_labs = patch.defaultLabs;
+    if (patch.defaultVital !== undefined) pBody.default_vital = patch.defaultVital;
+    if (patch.hasPacs !== undefined) pBody.has_pacs = Boolean(patch.hasPacs);
+    if ('pacsFinding' in patch) pBody.pacs_finding = patch.pacsFinding ?? null;
+
+    const pUpd = await admin.from('patients').update(pBody).eq('id', existing.id).select('*').single();
+    const pRow = assertDb(pUpd, 'Cập nhật bệnh án');
+
+    if (patch.frames && patch.frames.length > 0) {
+      const delRes = await admin.from('clinical_frames').delete().eq('patient_id', existing.id);
+      if (delRes.error) throw new AppError(500, `Cập nhật mốc lâm sàng: ${delRes.error.message}`);
+      const fIns = await admin
+        .from('clinical_frames')
+        .insert(
+          patch.frames.map((f, idx) => ({
+            patient_id: existing.id,
+            frame_index: idx,
+            day: f.day,
+            hours_offset: f.hoursOffset,
+            sample_time: f.sampleTime,
+            reported_time: f.reportedTime,
+            visit_time: f.visitTime,
+            vital: f.vital,
+            labs: f.labs,
+            focus_value: f.focusValue,
+            meds: f.meds,
+            stopped_meds: f.stoppedMeds,
+            eval_text: f.evalText,
+            plan: f.plan,
+          }))
+        )
+        .select('*');
+      assertDb(fIns, 'Lưu mốc lâm sàng');
+    } else if (existing.frames.length > 0) {
+      const lastFrame = existing.frames[existing.frames.length - 1];
+      const fUpd = await admin
+        .from('clinical_frames')
+        .update({
+          vital: pRow.default_vital,
+          labs: pRow.default_labs,
+          meds: pRow.default_meds,
+          eval_text: pRow.story || lastFrame.evalText,
+        })
+        .eq('patient_id', existing.id)
+        .eq('frame_index', lastFrame.frameIndex);
+      if (fUpd.error) throw new AppError(500, `Cập nhật mốc cuối: ${fUpd.error.message}`);
+    }
+
+    if (patch.exercise) {
+      const exBody: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (patch.exercise.title !== undefined) exBody.title = patch.exercise.title.trim();
+      if (patch.exercise.prompt !== undefined) exBody.prompt = patch.exercise.prompt.trim();
+      if (patch.exercise.selfAssessmentHint !== undefined) {
+        exBody.self_assessment_hint = patch.exercise.selfAssessmentHint.trim();
+      }
+      if ('demoDrug' in patch.exercise) exBody.demo_drug = patch.exercise.demoDrug?.trim() || null;
+      if ('sourceNote' in patch.exercise) exBody.source_note = patch.exercise.sourceNote?.trim() || null;
+      const exUpd = await admin.from('exercises').update(exBody).eq('patient_id', existing.id);
+      if (exUpd.error) throw new AppError(500, `Cập nhật bài tập: ${exUpd.error.message}`);
+    }
+
+    const updatedPatient = (await this.getPatientByCode(code))!;
+    const updatedEx = (await this.getExerciseByPatientCode(code))!;
+    return { patient: updatedPatient, exercise: updatedEx };
+  }
+
+  async deletePatientCase(code: string): Promise<boolean> {
+    const admin = getSupabaseAdmin();
+    const res = await admin.from('patients').delete().eq('code', code.toUpperCase()).select('id');
+    const deleted = assertDb(res, 'Xóa bệnh án');
+    return deleted.length > 0;
   }
 
   async getPracticeState(userId: string, patientId: string): Promise<PracticeState | null> {
@@ -558,7 +795,7 @@ export class SupabaseRepository implements EmrRepository {
     const admin = getSupabaseAdmin();
     const res = await admin
       .from('exercise_submissions')
-      .select('*, exercises(title, case_index, patients(code)), profiles(email, class_name)')
+      .select('*, exercises(title, case_index, self_assessment_hint, patients(code)), profiles(email, class_name)')
       .order('updated_at', { ascending: false });
     return assertDb(res, 'Tải tất cả bài nộp').map((r) => this.mapSubmission(r));
   }

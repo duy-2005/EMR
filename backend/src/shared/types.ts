@@ -267,6 +267,7 @@ export interface ExerciseSubmission {
   patientCode: string;
   exerciseTitle?: string;
   caseIndex?: number;
+  selfAssessmentHint?: string;
   studentName: string;
   studentCode: string;
   answer: string;
@@ -282,6 +283,44 @@ export interface ExerciseSubmission {
   userEmail?: string;
   className?: string | null;
 }
+
+export interface PatientExerciseInput {
+  title: string;
+  prompt: string;
+  selfAssessmentHint?: string;
+  demoDrug?: string | null;
+  sourceNote?: string | null;
+}
+
+export interface CreatePatientCaseInput {
+  code?: string;
+  name: string;
+  sex: string;
+  age: number;
+  weight: number;
+  height: number;
+  dx: string;
+  allergies?: string;
+  ward: string;
+  story?: string;
+  pregnancyWeek?: number | null;
+  admitDate: string;
+  dischargeDate?: string | null;
+  history?: string;
+  priorMeds?: string;
+  focusMetric?: string;
+  focusUnit?: string;
+  clinicalTip?: string;
+  defaultMeds?: MedTuple[];
+  defaultLabs?: Array<number | null>;
+  defaultVital?: number[];
+  hasPacs?: boolean;
+  pacsFinding?: string | null;
+  frames?: ClinicalFrame[];
+  exercise?: PatientExerciseInput;
+}
+
+export type UpdatePatientCaseInput = Partial<CreatePatientCaseInput>;
 
 export interface PatientFilterParams {
   q?: string;

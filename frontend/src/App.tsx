@@ -15,6 +15,7 @@ import { ExerciseDetailPage } from './features/exercises/ExerciseDetailPage';
 import { ExerciseListPage } from './features/exercises/ExerciseListPage';
 import { HelpPage } from './features/help/HelpPage';
 import { InstructorDashboardPage } from './features/instructor/InstructorDashboardPage';
+import { PatientManagerPage } from './features/instructor/PatientManagerPage';
 import { DrugLookupPage } from './features/pharmacy/DrugLookupPage';
 import { InventoryPage } from './features/pharmacy/InventoryPage';
 import { OrderModal } from './features/prescribing/OrderModal';
@@ -92,6 +93,14 @@ const AppRoutes: React.FC = () => {
                   element={
                     <ProtectedRoute roles={['lecturer', 'admin']}>
                       <InstructorDashboardPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/instructor/patients"
+                  element={
+                    <ProtectedRoute roles={['lecturer', 'admin']}>
+                      <PatientManagerPage />
                     </ProtectedRoute>
                   }
                 />

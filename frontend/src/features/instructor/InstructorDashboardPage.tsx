@@ -242,6 +242,15 @@ export const InstructorDashboardPage: React.FC = () => {
               </div>
             </div>
 
+            {gradingItem.selfAssessmentHint && (
+              <div className="alert" style={{ margin: 0 }}>
+                <b>Đáp án / Gợi ý chấm điểm</b>
+                <p style={{ marginTop: 4, whiteSpace: 'pre-wrap' }}>
+                  {gradingItem.selfAssessmentHint}
+                </p>
+              </div>
+            )}
+
             <label>
               Điểm (0 – 10)
               <input

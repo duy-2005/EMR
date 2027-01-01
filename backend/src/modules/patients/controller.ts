@@ -1,6 +1,6 @@
 import { RequestHandler } from 'express';
 import { PatientFilterParams } from '../../shared/types';
-import { createPatientsService } from './service';
+import { createPatientSchema, createPatientsService, updatePatientSchema } from './service';
 
 function parseFilterQuery(query: Record<string, unknown>): PatientFilterParams {
   const labIdxRaw = query.labIndex;
@@ -60,5 +60,31 @@ export function createPatientsController(service: ReturnType<typeof createPatien
     }
   };
 
-  return { list, getByCode, exportCsv };
+  const create: RequestHandler = async (req, res, next) => {
+    try {
+      const body = createPatientSchema.parse(req.body);
+      res.status(201).json(await service.create(body));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  const update: RequestHandler = async (req, res, next) => {
+    try {
+      const body = updatePatientSchema.parse(req.body);
+      res.json(await service.update(req.params.code, body));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  const remove: RequestHandler = async (req, res, next) => {
+    try {
+      res.json(await service.remove(req.params.code));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  return { list, getByCode, exportCsv, create, update, remove };
 }

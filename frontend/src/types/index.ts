@@ -263,6 +263,7 @@ export interface ExerciseSubmission {
   patientCode: string;
   exerciseTitle?: string;
   caseIndex?: number;
+  selfAssessmentHint?: string;
   studentName: string;
   studentCode: string;
   answer: string;

@@ -9,6 +9,8 @@ import {
   CdssCondition,
   CdssLogItem,
   CdssRule,
+  ClinicalFrame,
+  CreatePatientCaseInput,
   DrugClassItem,
   DrugStockItem,
   ExerciseItem,
@@ -17,6 +19,7 @@ import {
   PracticeState,
   ReferenceMetadata,
   SubmissionStatus,
+  UpdatePatientCaseInput,
   UserProfile,
   UserRole,
 } from './types';
@@ -261,6 +264,196 @@ export class LocalRepository implements EmrRepository {
     return p ? structuredClone(p) : null;
   }
 
+  private buildDefaultFrame(input: {
+    admitDate: string;
+    story: string;
+    vital: number[];
+    labs: Array<number | null>;
+    meds: PatientRecord['defaultMeds'];
+    focusValue?: number | null;
+  }): ClinicalFrame {
+    return {
+      frameIndex: 0,
+      day: input.admitDate,
+      hoursOffset: 0,
+      sampleTime: '08:00',
+      reportedTime: '08:45',
+      visitTime: '09:00',
+      vital: input.vital.slice(),
+      labs: input.labs.slice(),
+      focusValue: input.focusValue ?? null,
+      meds: structuredClone(input.meds),
+      stoppedMeds: [],
+      evalText: input.story || 'Tiếp nhận bệnh nhân mới.',
+      plan: 'Theo dõi diễn biến và đánh giá chỉ định thuốc.',
+    };
+  }
+
+  async createPatientCase(
+    input: CreatePatientCaseInput
+  ): Promise<{ patient: PatientRecord; exercise: ExerciseItem }> {
+    const maxIndex = this.patients.reduce((m, p) => Math.max(m, p.caseIndex), -1);
+    const nextIndex = maxIndex + 1;
+    const code = (input.code?.trim() || `BA-26${String(nextIndex + 1).padStart(3, '0')}`).toUpperCase();
+    if (this.patientByCode.has(code)) {
+      throw new AppError(409, `Mã bệnh án ${code} đã tồn tại.`);
+    }
+
+    const defaultVital = input.defaultVital?.length === 5 ? input.defaultVital : [120, 80, 76, 98, 36.7];
+    const defaultLabs = input.defaultLabs?.length === 6 ? input.defaultLabs : [4.2, 80, 5.2, 138, 1.2, null];
+    const defaultMeds = input.defaultMeds ? structuredClone(input.defaultMeds) : [];
+    const frames =
+      input.frames && input.frames.length > 0
+        ? input.frames.map((f, idx) => ({ ...structuredClone(f), frameIndex: idx }))
+        : [
+            this.buildDefaultFrame({
+              admitDate: input.admitDate,
+              story: input.story || '',
+              vital: defaultVital,
+              labs: defaultLabs,
+              meds: defaultMeds,
+            }),
+          ];
+
+    const patient: PatientRecord = {
+      id: `local-patient-${code}`,
+      caseIndex: nextIndex,
+      code,
+      name: input.name.trim(),
+      sex: input.sex,
+      age: Number(input.age),
+      weight: Number(input.weight),
+      height: Number(input.height),
+      dx: input.dx.trim(),
+      allergies: (input.allergies || '').trim(),
+      ward: input.ward.trim(),
+      story: (input.story || '').trim(),
+      pregnancyWeek: input.pregnancyWeek ?? null,
+      admitDate: input.admitDate,
+      dischargeDate: input.dischargeDate || null,
+      isActive: !input.dischargeDate,
+      history: (input.history || '').trim(),
+      priorMeds: (input.priorMeds || '').trim(),
+      focusMetric: (input.focusMetric || 'Creatinin').trim(),
+      focusUnit: (input.focusUnit || 'µmol/L').trim(),
+      clinicalTip: (input.clinicalTip || '').trim(),
+      defaultMeds,
+      defaultLabs,
+      defaultVital,
+      hasPacs: Boolean(input.hasPacs),
+      pacsFinding: input.pacsFinding ?? null,
+      frames,
+    };
+
+    const exercise: ExerciseItem = {
+      id: `local-ex-${code}`,
+      patientId: patient.id,
+      patientCode: code,
+      caseIndex: nextIndex,
+      title: input.exercise?.title?.trim() || `Rà soát ca lâm sàng ${patient.name}`,
+      prompt:
+        input.exercise?.prompt?.trim() ||
+        'Đối chiếu bệnh sử, xét nghiệm và đơn thuốc của bệnh nhân để nhận xét tính hợp lý và an toàn dùng thuốc.',
+      selfAssessmentHint: input.exercise?.selfAssessmentHint?.trim() || '',
+      demoDrug: input.exercise?.demoDrug?.trim() || null,
+      sourceNote: input.exercise?.sourceNote?.trim() || null,
+    };
+
+    this.patients.push(patient);
+    this.patientByCode.set(code, patient);
+    this.exercises.push(exercise);
+    this.exerciseByPatientCode.set(code, exercise);
+
+    return { patient: structuredClone(patient), exercise: structuredClone(exercise) };
+  }
+
+  async updatePatientCase(
+    code: string,
+    patch: UpdatePatientCaseInput
+  ): Promise<{ patient: PatientRecord; exercise: ExerciseItem } | null> {
+    const upper = code.toUpperCase();
+    const patient = this.patientByCode.get(upper);
+    const exercise = this.exerciseByPatientCode.get(upper);
+    if (!patient || !exercise) return null;
+
+    if (patch.name !== undefined) patient.name = patch.name.trim();
+    if (patch.sex !== undefined) patient.sex = patch.sex;
+    if (patch.age !== undefined) patient.age = Number(patch.age);
+    if (patch.weight !== undefined) patient.weight = Number(patch.weight);
+    if (patch.height !== undefined) patient.height = Number(patch.height);
+    if (patch.dx !== undefined) patient.dx = patch.dx.trim();
+    if (patch.allergies !== undefined) patient.allergies = patch.allergies.trim();
+    if (patch.ward !== undefined) patient.ward = patch.ward.trim();
+    if (patch.story !== undefined) patient.story = patch.story.trim();
+    if ('pregnancyWeek' in patch) patient.pregnancyWeek = patch.pregnancyWeek ?? null;
+    if (patch.admitDate !== undefined) patient.admitDate = patch.admitDate;
+    if ('dischargeDate' in patch) {
+      patient.dischargeDate = patch.dischargeDate || null;
+      patient.isActive = !patient.dischargeDate;
+    }
+    if (patch.history !== undefined) patient.history = patch.history.trim();
+    if (patch.priorMeds !== undefined) patient.priorMeds = patch.priorMeds.trim();
+    if (patch.focusMetric !== undefined) patient.focusMetric = patch.focusMetric.trim();
+    if (patch.focusUnit !== undefined) patient.focusUnit = patch.focusUnit.trim();
+    if (patch.clinicalTip !== undefined) patient.clinicalTip = patch.clinicalTip.trim();
+    if (patch.defaultMeds !== undefined) patient.defaultMeds = structuredClone(patch.defaultMeds);
+    if (patch.defaultLabs !== undefined) patient.defaultLabs = patch.defaultLabs.slice();
+    if (patch.defaultVital !== undefined) patient.defaultVital = patch.defaultVital.slice();
+    if (patch.hasPacs !== undefined) patient.hasPacs = Boolean(patch.hasPacs);
+    if ('pacsFinding' in patch) patient.pacsFinding = patch.pacsFinding ?? null;
+
+    if (patch.frames && patch.frames.length > 0) {
+      patient.frames = patch.frames.map((f, idx) => ({ ...structuredClone(f), frameIndex: idx }));
+    } else if (patient.frames.length > 0) {
+      const lastIdx = patient.frames.length - 1;
+      patient.frames[lastIdx] = {
+        ...patient.frames[lastIdx],
+        vital: patient.defaultVital.slice(),
+        labs: patient.defaultLabs.slice(),
+        meds: structuredClone(patient.defaultMeds),
+        evalText: patient.story || patient.frames[lastIdx].evalText,
+      };
+    }
+
+    if (patch.exercise) {
+      if (patch.exercise.title !== undefined) exercise.title = patch.exercise.title.trim();
+      if (patch.exercise.prompt !== undefined) exercise.prompt = patch.exercise.prompt.trim();
+      if (patch.exercise.selfAssessmentHint !== undefined) {
+        exercise.selfAssessmentHint = patch.exercise.selfAssessmentHint.trim();
+      }
+      if ('demoDrug' in patch.exercise) {
+        exercise.demoDrug = patch.exercise.demoDrug?.trim() || null;
+      }
+      if ('sourceNote' in patch.exercise) {
+        exercise.sourceNote = patch.exercise.sourceNote?.trim() || null;
+      }
+    }
+
+    return { patient: structuredClone(patient), exercise: structuredClone(exercise) };
+  }
+
+  async deletePatientCase(code: string): Promise<boolean> {
+    const upper = code.toUpperCase();
+    const patient = this.patientByCode.get(upper);
+    if (!patient) return false;
+    const exercise = this.exerciseByPatientCode.get(upper);
+
+    this.patients = this.patients.filter((p) => p.code !== upper);
+    this.patientByCode.delete(upper);
+    this.exercises = this.exercises.filter((e) => e.patientCode !== upper);
+    this.exerciseByPatientCode.delete(upper);
+
+    for (const [k, st] of this.practiceStates.entries()) {
+      if (st.patientId === patient.id) this.practiceStates.delete(k);
+    }
+    if (exercise) {
+      for (const [k, sub] of this.submissions.entries()) {
+        if (sub.exerciseId === exercise.id) this.submissions.delete(k);
+      }
+    }
+    return true;
+  }
+
   private practiceKey(userId: string, patientId: string): string {
     return `${userId}:${patientId}`;
   }
@@ -381,6 +574,7 @@ export class LocalRepository implements EmrRepository {
       ...structuredClone(sub),
       exerciseTitle: ex?.title,
       caseIndex: ex?.caseIndex,
+      selfAssessmentHint: ex?.selfAssessmentHint,
       userEmail: u?.email,
       className: u?.className ?? null,
     };
