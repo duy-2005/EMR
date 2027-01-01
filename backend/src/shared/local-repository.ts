@@ -1,0 +1,466 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+import { env } from '../config/env';
+import { EmrRepository, AuthSessionResult } from './repository';
+import {
+  CdssCondition,
+  CdssLogItem,
+  CdssRule,
+  DrugClassItem,
+  DrugStockItem,
+  ExerciseItem,
+  ExerciseSubmission,
+  PatientRecord,
+  PracticeState,
+  ReferenceMetadata,
+  SubmissionStatus,
+  UserProfile,
+  UserRole,
+} from './types';
+
+interface LocalUserRow extends UserProfile {
+  passwordHash: string;
+}
+
+interface RawSeedFile {
+  patients: Array<Omit<PatientRecord, 'id'>>;
+  exercises: Array<Omit<ExerciseItem, 'id' | 'patientId'>>;
+  cdssRules: Array<Omit<CdssRule, 'id'>>;
+  drugClasses: DrugClassItem[];
+  drugsStock: DrugStockItem[];
+  reference: ReferenceMetadata;
+}
+
+export class AppError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export class LocalRepository implements EmrRepository {
+  readonly mode = 'local' as const;
+
+  private users = new Map<string, LocalUserRow>();
+  private patients: PatientRecord[] = [];
+  private patientByCode = new Map<string, PatientRecord>();
+  private exercises: ExerciseItem[] = [];
+  private exerciseByPatientCode = new Map<string, ExerciseItem>();
+  private cdssRules: CdssRule[] = [];
+  private cdssLogs: CdssLogItem[] = [];
+  private practiceStates = new Map<string, PracticeState>();
+  private submissions = new Map<string, ExerciseSubmission>();
+  private drugClasses: DrugClassItem[] = [];
+  private drugsStock: DrugStockItem[] = [];
+  private reference: ReferenceMetadata;
+
+  constructor(seedFilePath?: string) {
+    const resolvedPath =
+      seedFilePath || path.resolve(__dirname, '../../../supabase/seed/seed-data.json');
+    const raw = JSON.parse(fs.readFileSync(resolvedPath, 'utf8')) as RawSeedFile;
+
+    this.reference = raw.reference;
+    this.drugClasses = raw.drugClasses;
+
+    const dupCounts = new Map<string, number>();
+    for (const s of raw.drugsStock) {
+      const k = `${s.warehouse}:${s.serviceCode}`;
+      dupCounts.set(k, (dupCounts.get(k) || 0) + 1);
+    }
+    this.drugsStock = raw.drugsStock.map((s) => ({
+      ...s,
+      duplicateInWarehouse: (dupCounts.get(`${s.warehouse}:${s.serviceCode}`) || 0) > 1,
+    }));
+
+    this.patients = raw.patients.map((p) => {
+      const rec: PatientRecord = {
+        ...structuredClone(p),
+        id: `local-patient-${p.code}`,
+      };
+      this.patientByCode.set(rec.code, rec);
+      return rec;
+    });
+
+    this.exercises = raw.exercises.map((ex) => {
+      const patient = this.patientByCode.get(ex.patientCode)!;
+      const rec: ExerciseItem = {
+        ...structuredClone(ex),
+        id: `local-ex-${ex.patientCode}`,
+        patientId: patient.id,
+      };
+      this.exerciseByPatientCode.set(rec.patientCode, rec);
+      return rec;
+    });
+
+    this.cdssRules = raw.cdssRules.map((r, idx) => ({
+      ...structuredClone(r),
+      id: `local-rule-${idx + 1}`,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }));
+
+    this.seedDemoUsers();
+  }
+
+  private seedDemoUsers() {
+    const hash = bcrypt.hashSync('Password123!', 10);
+    const demos: Array<{
+      id: string;
+      email: string;
+      fullName: string;
+      studentCode: string | null;
+      className: string | null;
+      role: UserRole;
+    }> = [
+      {
+        id: 'demo-student-1',
+        email: 'student@hup.edu.vn',
+        fullName: 'Nguyễn Minh Quân',
+        studentCode: '2201001',
+        className: 'Dược K77A',
+        role: 'student',
+      },
+      {
+        id: 'demo-pharmacist-1',
+        email: 'pharmacist@hup.edu.vn',
+        fullName: 'DS. Nguyễn Thu Hương',
+        studentCode: 'DS01',
+        className: null,
+        role: 'pharmacist',
+      },
+      {
+        id: 'demo-lecturer-1',
+        email: 'lecturer@hup.edu.vn',
+        fullName: 'TS. Trần Thị Lan',
+        studentCode: 'GV01',
+        className: 'Bộ môn Dược lâm sàng',
+        role: 'lecturer',
+      },
+    ];
+
+    for (const d of demos) {
+      this.users.set(d.id, {
+        ...d,
+        passwordHash: hash,
+        createdAt: new Date().toISOString(),
+      });
+    }
+  }
+
+  private toPublicUser(u: LocalUserRow): UserProfile {
+    return {
+      id: u.id,
+      email: u.email,
+      fullName: u.fullName,
+      studentCode: u.studentCode,
+      className: u.className,
+      role: u.role,
+      createdAt: u.createdAt,
+    };
+  }
+
+  private signToken(user: UserProfile): string {
+    return jwt.sign({ sub: user.id, role: user.role, email: user.email }, env.localJwtSecret, {
+      expiresIn: '7d',
+    });
+  }
+
+  async registerUser(input: {
+    email: string;
+    password: string;
+    fullName: string;
+    studentCode?: string | null;
+    className?: string | null;
+    role: UserRole;
+  }): Promise<AuthSessionResult> {
+    const emailNorm = input.email.trim().toLowerCase();
+    for (const u of this.users.values()) {
+      if (u.email.toLowerCase() === emailNorm) {
+        throw new AppError(409, 'Email này đã được đăng ký.');
+      }
+    }
+    const id = `usr-${crypto.randomUUID()}`;
+    const userRow: LocalUserRow = {
+      id,
+      email: emailNorm,
+      fullName: input.fullName.trim(),
+      studentCode: input.studentCode?.trim() || null,
+      className: input.className?.trim() || null,
+      role: input.role,
+      passwordHash: await bcrypt.hash(input.password, 10),
+      createdAt: new Date().toISOString(),
+    };
+    this.users.set(id, userRow);
+    const pub = this.toPublicUser(userRow);
+    return { token: this.signToken(pub), user: pub };
+  }
+
+  async loginUser(email: string, password: string): Promise<AuthSessionResult> {
+    const emailNorm = email.trim().toLowerCase();
+    const userRow = Array.from(this.users.values()).find((u) => u.email.toLowerCase() === emailNorm);
+    if (!userRow) {
+      throw new AppError(401, 'Email hoặc mật khẩu không đúng.');
+    }
+    const ok = await bcrypt.compare(password, userRow.passwordHash);
+    if (!ok) {
+      throw new AppError(401, 'Email hoặc mật khẩu không đúng.');
+    }
+    const pub = this.toPublicUser(userRow);
+    return { token: this.signToken(pub), user: pub };
+  }
+
+  async verifyToken(token: string): Promise<UserProfile | null> {
+    try {
+      const payload = jwt.verify(token, env.localJwtSecret) as { sub?: string };
+      if (!payload.sub) return null;
+      const userRow = this.users.get(payload.sub);
+      return userRow ? this.toPublicUser(userRow) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async updateUserProfile(
+    userId: string,
+    patch: { fullName?: string; studentCode?: string | null; className?: string | null }
+  ): Promise<UserProfile> {
+    const u = this.users.get(userId);
+    if (!u) throw new AppError(404, 'Không tìm thấy người dùng.');
+    if (patch.fullName !== undefined) u.fullName = patch.fullName.trim();
+    if (patch.studentCode !== undefined) u.studentCode = patch.studentCode?.trim() || null;
+    if (patch.className !== undefined) u.className = patch.className?.trim() || null;
+    return this.toPublicUser(u);
+  }
+
+  async listProfiles(): Promise<UserProfile[]> {
+    return Array.from(this.users.values()).map((u) => this.toPublicUser(u));
+  }
+
+  async getReference(): Promise<ReferenceMetadata> {
+    return this.reference;
+  }
+
+  async getDrugClasses(): Promise<DrugClassItem[]> {
+    return this.drugClasses;
+  }
+
+  async getDrugsStock(): Promise<DrugStockItem[]> {
+    return this.drugsStock;
+  }
+
+  async getPatients(): Promise<PatientRecord[]> {
+    return this.patients.map((p) => structuredClone(p));
+  }
+
+  async getPatientByCode(code: string): Promise<PatientRecord | null> {
+    const p = this.patientByCode.get(code.toUpperCase());
+    return p ? structuredClone(p) : null;
+  }
+
+  private practiceKey(userId: string, patientId: string): string {
+    return `${userId}:${patientId}`;
+  }
+
+  async getPracticeState(userId: string, patientId: string): Promise<PracticeState | null> {
+    const st = this.practiceStates.get(this.practiceKey(userId, patientId));
+    return st ? structuredClone(st) : null;
+  }
+
+  async upsertPracticeState(state: PracticeState): Promise<PracticeState> {
+    const copy: PracticeState = {
+      ...structuredClone(state),
+      updatedAt: new Date().toISOString(),
+    };
+    this.practiceStates.set(this.practiceKey(copy.userId, copy.patientId), copy);
+    return structuredClone(copy);
+  }
+
+  async deletePracticeState(userId: string, patientId: string): Promise<void> {
+    this.practiceStates.delete(this.practiceKey(userId, patientId));
+  }
+
+  async getCdssRules(): Promise<CdssRule[]> {
+    return structuredClone(this.cdssRules);
+  }
+
+  async createCdssRule(input: {
+    drug: string;
+    mode: number;
+    level: number;
+    note: string;
+    conditions: CdssCondition[];
+    isEnabled: boolean;
+    createdBy: string;
+  }): Promise<CdssRule> {
+    const now = new Date().toISOString();
+    const rec: CdssRule = {
+      id: `local-rule-${crypto.randomUUID()}`,
+      drug: input.drug,
+      mode: input.mode,
+      level: input.level,
+      note: input.note,
+      conditions: structuredClone(input.conditions),
+      isEnabled: input.isEnabled,
+      createdBy: input.createdBy,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.cdssRules.unshift(rec);
+    return structuredClone(rec);
+  }
+
+  async updateCdssRule(
+    id: string,
+    patch: Partial<{
+      drug: string;
+      mode: number;
+      level: number;
+      note: string;
+      conditions: CdssCondition[];
+      isEnabled: boolean;
+    }>
+  ): Promise<CdssRule | null> {
+    const rule = this.cdssRules.find((r) => r.id === id);
+    if (!rule) return null;
+    if (patch.drug !== undefined) rule.drug = patch.drug;
+    if (patch.mode !== undefined) rule.mode = patch.mode;
+    if (patch.level !== undefined) rule.level = patch.level;
+    if (patch.note !== undefined) rule.note = patch.note;
+    if (patch.conditions !== undefined) rule.conditions = structuredClone(patch.conditions);
+    if (patch.isEnabled !== undefined) rule.isEnabled = patch.isEnabled;
+    rule.updatedAt = new Date().toISOString();
+    return structuredClone(rule);
+  }
+
+  async deleteCdssRule(id: string): Promise<boolean> {
+    const idx = this.cdssRules.findIndex((r) => r.id === id);
+    if (idx < 0) return false;
+    this.cdssRules.splice(idx, 1);
+    return true;
+  }
+
+  async appendCdssLogs(entries: Array<Omit<CdssLogItem, 'id' | 'createdAt'>>): Promise<CdssLogItem[]> {
+    const now = new Date().toISOString();
+    const saved = entries.map((e) => ({
+      ...structuredClone(e),
+      id: `local-log-${crypto.randomUUID()}`,
+      createdAt: now,
+    }));
+    this.cdssLogs.unshift(...saved);
+    return structuredClone(saved);
+  }
+
+  async getCdssLogs(filter?: { userId?: string }): Promise<CdssLogItem[]> {
+    const list = filter?.userId
+      ? this.cdssLogs.filter((l) => l.userId === filter.userId)
+      : this.cdssLogs;
+    return structuredClone(list);
+  }
+
+  async getExercises(): Promise<ExerciseItem[]> {
+    return structuredClone(this.exercises);
+  }
+
+  async getExerciseByPatientCode(patientCode: string): Promise<ExerciseItem | null> {
+    const ex = this.exerciseByPatientCode.get(patientCode.toUpperCase());
+    return ex ? structuredClone(ex) : null;
+  }
+
+  private subKey(userId: string, exerciseId: string): string {
+    return `${userId}:${exerciseId}`;
+  }
+
+  private enrichSubmission(sub: ExerciseSubmission): ExerciseSubmission {
+    const u = this.users.get(sub.userId);
+    const ex = this.exercises.find((e) => e.id === sub.exerciseId);
+    return {
+      ...structuredClone(sub),
+      exerciseTitle: ex?.title,
+      caseIndex: ex?.caseIndex,
+      userEmail: u?.email,
+      className: u?.className ?? null,
+    };
+  }
+
+  async getSubmission(userId: string, exerciseId: string): Promise<ExerciseSubmission | null> {
+    const sub = this.submissions.get(this.subKey(userId, exerciseId));
+    return sub ? this.enrichSubmission(sub) : null;
+  }
+
+  async getSubmissionsByUser(userId: string): Promise<ExerciseSubmission[]> {
+    return Array.from(this.submissions.values())
+      .filter((s) => s.userId === userId)
+      .map((s) => this.enrichSubmission(s));
+  }
+
+  async getAllSubmissions(): Promise<ExerciseSubmission[]> {
+    return Array.from(this.submissions.values())
+      .map((s) => this.enrichSubmission(s))
+      .sort((a, b) => (b.submittedAt || b.updatedAt).localeCompare(a.submittedAt || a.updatedAt));
+  }
+
+  async getSubmissionById(id: string): Promise<ExerciseSubmission | null> {
+    const sub = Array.from(this.submissions.values()).find((s) => s.id === id);
+    return sub ? this.enrichSubmission(sub) : null;
+  }
+
+  async upsertSubmission(input: {
+    userId: string;
+    exerciseId: string;
+    patientCode: string;
+    studentName: string;
+    studentCode: string;
+    answer: string;
+    refs: string;
+    status: SubmissionStatus;
+    snapshot: ExerciseSubmission['snapshot'];
+    submittedAt?: string | null;
+  }): Promise<ExerciseSubmission> {
+    const key = this.subKey(input.userId, input.exerciseId);
+    const existing = this.submissions.get(key);
+    const now = new Date().toISOString();
+    const rec: ExerciseSubmission = {
+      id: existing?.id || `local-sub-${crypto.randomUUID()}`,
+      userId: input.userId,
+      exerciseId: input.exerciseId,
+      patientCode: input.patientCode,
+      studentName: input.studentName,
+      studentCode: input.studentCode,
+      answer: input.answer,
+      refs: input.refs,
+      status: input.status,
+      snapshot: input.snapshot ? structuredClone(input.snapshot) : existing?.snapshot ?? null,
+      score: input.status === 'draft' ? existing?.score ?? null : existing?.score ?? null,
+      lecturerFeedback: existing?.lecturerFeedback ?? null,
+      gradedBy: existing?.gradedBy ?? null,
+      submittedAt: input.submittedAt !== undefined ? input.submittedAt : existing?.submittedAt ?? null,
+      gradedAt: existing?.gradedAt ?? null,
+      updatedAt: now,
+    };
+    this.submissions.set(key, rec);
+    return this.enrichSubmission(rec);
+  }
+
+  async deleteSubmission(userId: string, exerciseId: string): Promise<void> {
+    this.submissions.delete(this.subKey(userId, exerciseId));
+  }
+
+  async gradeSubmission(
+    id: string,
+    input: { score: number; lecturerFeedback: string; gradedBy: string }
+  ): Promise<ExerciseSubmission | null> {
+    const sub = Array.from(this.submissions.values()).find((s) => s.id === id);
+    if (!sub) return null;
+    sub.score = input.score;
+    sub.lecturerFeedback = input.lecturerFeedback;
+    sub.gradedBy = input.gradedBy;
+    sub.status = 'graded';
+    sub.gradedAt = new Date().toISOString();
+    sub.updatedAt = sub.gradedAt;
+    return this.enrichSubmission(sub);
+  }
+}
