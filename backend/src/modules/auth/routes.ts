@@ -11,6 +11,9 @@ export function createAuthRouter(repo: EmrRepository, requireAuth: RequestHandle
   router.post('/register', ctrl.register);
   router.post('/login', ctrl.login);
   router.post('/logout', ctrl.logout);
+  router.post('/guest', ctrl.guest);
+  router.post('/switch-mode', requireAuth, ctrl.switchMode);
+  router.post('/lecturer-login', ctrl.lecturerLogin);
   router.get('/me', requireAuth, ctrl.me);
   router.patch('/me', requireAuth, ctrl.updateMe);
 

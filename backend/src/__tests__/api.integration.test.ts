@@ -259,4 +259,78 @@ describe('EMR-HUP API integration', () => {
       .set('Authorization', `Bearer ${lecToken}`);
     expect(afterDelList.body.total).toBe(25);
   });
+
+  it('supports direct guest entry, student/pharmacist switching without password, and single-password lecturer login', async () => {
+    const { app } = setup();
+
+    // 1. Direct guest entry defaults to student
+    const guestRes = await request(app)
+      .post('/api/auth/guest')
+      .send({ deviceId: 'test-browser-123', role: 'student' });
+    expect(guestRes.status).toBe(200);
+    expect(guestRes.body.user.role).toBe('student');
+    const studentToken = guestRes.body.token;
+
+    // 2. Guest cannot switch directly to lecturer
+    const badSwitch = await request(app)
+      .post('/api/auth/switch-mode')
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({ role: 'lecturer' });
+    expect(badSwitch.status).toBe(400);
+
+    // 3. Guest can switch to pharmacist without password
+    const phSwitch = await request(app)
+      .post('/api/auth/switch-mode')
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({ role: 'pharmacist' });
+    expect(phSwitch.status).toBe(200);
+    expect(phSwitch.body.user.role).toBe('pharmacist');
+    const phToken = phSwitch.body.token;
+
+    // Pharmacist can create CDSS rule, cannot create patient case
+    const phRule = await request(app)
+      .post('/api/cdss/rules')
+      .set('Authorization', `Bearer ${phToken}`)
+      .send({
+        drug: 'Ibuprofen',
+        mode: 1,
+        level: 1,
+        note: 'Test pharmacist switch',
+        conditions: [[1, 'K25', '', '']],
+        isEnabled: true,
+      });
+    expect(phRule.status).toBe(201);
+
+    const phPatientForbidden = await request(app)
+      .post('/api/patients')
+      .set('Authorization', `Bearer ${phToken}`)
+      .send({
+        name: 'Forbidden',
+        sex: 'Nam',
+        age: 40,
+        weight: 60,
+        height: 165,
+        dx: 'I10',
+        ward: 'Nội',
+        admitDate: '2026-12-30',
+      });
+    expect(phPatientForbidden.status).toBe(403);
+
+    // 4. Lecturer login via single password
+    const badLec = await request(app)
+      .post('/api/auth/lecturer-login')
+      .send({ password: 'wrong-password' });
+    expect(badLec.status).toBe(401);
+
+    const okLec = await request(app)
+      .post('/api/auth/lecturer-login')
+      .send({ password: process.env.LECTURER_PASSWORD || 'HUP@2026' });
+    expect(okLec.status).toBe(200);
+    expect(okLec.body.user.role).toBe('lecturer');
+
+    const lecStats = await request(app)
+      .get('/api/instructor/stats')
+      .set('Authorization', `Bearer ${okLec.body.token}`);
+    expect(lecStats.status).toBe(200);
+  });
 });

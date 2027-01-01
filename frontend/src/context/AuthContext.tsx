@@ -2,6 +2,24 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { apiRequest, getToken, setToken } from '../lib/api';
 import { UserProfile, UserRole } from '../types';
 
+const DEVICE_ID_KEY = 'emr_hup_device_id';
+
+function getOrCreateDeviceId(): string {
+  try {
+    let existing = localStorage.getItem(DEVICE_ID_KEY);
+    if (!existing) {
+      existing =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      localStorage.setItem(DEVICE_ID_KEY, existing);
+    }
+    return existing;
+  } catch {
+    return `dev-${Date.now()}`;
+  }
+}
+
 interface AuthContextValue {
   user: UserProfile | null;
   loading: boolean;
@@ -16,7 +34,11 @@ interface AuthContextValue {
     className?: string;
     role?: UserRole;
   }) => Promise<UserProfile>;
+  switchRole: (role: 'student' | 'pharmacist') => Promise<UserProfile>;
+  loginLecturer: (password: string) => Promise<UserProfile>;
+  exitLecturer: () => Promise<UserProfile>;
   logout: () => void;
+  refreshMe: () => Promise<void>;
   updateProfile: (patch: {
     fullName?: string;
     studentCode?: string | null;
@@ -31,6 +53,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loading, setLoading] = useState(true);
   const [serverMode, setServerMode] = useState<'local' | 'supabase' | null>(null);
   const [allowRoleSelection, setAllowRoleSelection] = useState(false);
+
+  const ensureGuestSession = useCallback(async (role: 'student' | 'pharmacist' = 'student') => {
+    const deviceId = getOrCreateDeviceId();
+    const res = await apiRequest<{ token: string; user: UserProfile }>('/api/auth/guest', {
+      method: 'POST',
+      body: JSON.stringify({ deviceId, role }),
+    });
+    setToken(res.token);
+    setUser(res.user);
+    return res.user;
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -48,16 +81,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // ignore if health temporarily unreachable
       }
 
-      if (!getToken()) {
-        if (active) setLoading(false);
-        return;
+      if (getToken()) {
+        try {
+          const res = await apiRequest<{ user: UserProfile }>('/api/auth/me');
+          if (active) {
+            setUser(res.user);
+            setLoading(false);
+          }
+          return;
+        } catch {
+          setToken(null);
+        }
       }
 
+      // Auto-enter directly as Student without blocking behind a login screen
       try {
-        const res = await apiRequest<{ user: UserProfile }>('/api/auth/me');
+        const deviceId = getOrCreateDeviceId();
+        const res = await apiRequest<{ token: string; user: UserProfile }>('/api/auth/guest', {
+          method: 'POST',
+          body: JSON.stringify({ deviceId, role: 'student' }),
+        });
+        setToken(res.token);
         if (active) setUser(res.user);
       } catch {
-        setToken(null);
         if (active) setUser(null);
       } finally {
         if (active) setLoading(false);
@@ -99,10 +145,51 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     []
   );
 
+  const switchRole = useCallback(
+    async (role: 'student' | 'pharmacist') => {
+      if (user && (user.role === 'lecturer' || user.role === 'admin')) {
+        return ensureGuestSession(role);
+      }
+      const res = await apiRequest<{ token: string; user: UserProfile }>('/api/auth/switch-mode', {
+        method: 'POST',
+        body: JSON.stringify({ role }),
+      });
+      setToken(res.token);
+      setUser(res.user);
+      return res.user;
+    },
+    [ensureGuestSession, user]
+  );
+
+  const loginLecturer = useCallback(async (password: string) => {
+    const res = await apiRequest<{ token: string; user: UserProfile }>('/api/auth/lecturer-login', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    });
+    setToken(res.token);
+    setUser(res.user);
+    return res.user;
+  }, []);
+
+  const exitLecturer = useCallback(async () => {
+    return ensureGuestSession('student');
+  }, [ensureGuestSession]);
+
   const logout = useCallback(() => {
     apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => {});
-    setToken(null);
-    setUser(null);
+    ensureGuestSession('student').catch(() => {
+      setToken(null);
+      setUser(null);
+    });
+  }, [ensureGuestSession]);
+
+  const refreshMe = useCallback(async () => {
+    try {
+      const res = await apiRequest<{ user: UserProfile }>('/api/auth/me');
+      setUser(res.user);
+    } catch {
+      // ignore
+    }
   }, []);
 
   const updateProfile = useCallback(
@@ -129,7 +216,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         allowRoleSelection,
         login,
         register,
+        switchRole,
+        loginLecturer,
+        exitLecturer,
         logout,
+        refreshMe,
         updateProfile,
       }}
     >

@@ -15,6 +15,7 @@ import { ExerciseSnapshot, SubmissionStatus, UserProfile } from '../../shared/ty
 export const draftSchema = z.object({
   studentName: z.string().max(120).optional().default(''),
   studentCode: z.string().max(40).optional().default(''),
+  className: z.string().max(80).optional().default(''),
   answer: z.string().max(10000).optional().default(''),
   refs: z.string().max(5000).optional().default(''),
 });
@@ -22,6 +23,7 @@ export const draftSchema = z.object({
 export const submitSchema = z.object({
   studentName: z.string().max(120).optional().default(''),
   studentCode: z.string().max(40).optional().default(''),
+  className: z.string().max(80).optional().default(''),
   answer: z.string().trim().min(1, 'Vui lòng nhập nhận xét của sinh viên.').max(10000),
   refs: z.string().trim().min(1, 'Vui lòng nhập nguồn đã tra cứu.').max(5000),
 });
@@ -117,6 +119,14 @@ export function createExercisesService(repo: EmrRepository) {
       const exercise = await repo.getExerciseByPatientCode(patientCode);
       if (!exercise) throw new AppError(404, `Không tìm thấy bài tập cho ca ${patientCode}.`);
 
+      if (user.role === 'student' && (input.studentName.trim() || input.studentCode.trim() || input.className.trim())) {
+        await repo.updateUserProfile(user.id, {
+          ...(input.studentName.trim() ? { fullName: input.studentName.trim() } : {}),
+          ...(input.studentCode.trim() ? { studentCode: input.studentCode.trim() } : {}),
+          ...(input.className.trim() ? { className: input.className.trim() } : {}),
+        }).catch(() => {});
+      }
+
       const submission = await repo.upsertSubmission({
         userId: user.id,
         exerciseId: exercise.id,
@@ -151,6 +161,14 @@ export function createExercisesService(repo: EmrRepository) {
       const when = `${eff.effective.isPractice ? 'Bản thực hành' : 'Hồ sơ chính'} · ${formatDateVi(latestFrame.day)} · ${latestFrame.visitTime}`;
       const studentName = input.studentName.trim() || user.fullName;
       const studentCode = input.studentCode.trim() || user.studentCode || '';
+      const className = input.className.trim() || user.className || '';
+      if (user.role === 'student' && (input.studentName.trim() || input.studentCode.trim() || className)) {
+        await repo.updateUserProfile(user.id, {
+          fullName: studentName,
+          studentCode: studentCode || null,
+          className: className || null,
+        }).catch(() => {});
+      }
       const nowIso = new Date().toISOString();
 
       const medsText =

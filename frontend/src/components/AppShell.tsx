@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
-import { ROLE_LABELS } from '../lib/constants';
 import { Icon } from './Icons';
 import { ModalDialog } from './ModalDialog';
 
@@ -31,10 +30,15 @@ const PAGE_TITLES: Record<string, string> = {
 };
 
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, logout, serverMode } = useAuth();
-  const { patientsList, setPatientCode, pickerOpen, setPickerOpen } = useApp();
+  const { user, serverMode, switchRole, loginLecturer, exitLecturer } = useAuth();
+  const { patientsList, setPatientCode, pickerOpen, setPickerOpen, toast } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState('');
+  const [lecturerModalOpen, setLecturerModalOpen] = useState(false);
+  const [lecturerPassword, setLecturerPassword] = useState('');
+  const [showLecPassword, setShowLecPassword] = useState(false);
+  const [lecError, setLecError] = useState('');
+  const [switching, setSwitching] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -43,6 +47,56 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const isStaff = ['pharmacist', 'lecturer', 'admin'].includes(user.role);
   const isLecturer = ['lecturer', 'admin'].includes(user.role);
   const isPharmacistOnly = user.role === 'pharmacist';
+
+  const handleSwitch = async (role: 'student' | 'pharmacist') => {
+    if (user.role === role) return;
+    setSwitching(true);
+    try {
+      await switchRole(role);
+      if (role === 'pharmacist') {
+        navigate('/cdss/rules');
+        toast('Đã chuyển sang chế độ Dược sĩ (CDSS).', 's0');
+      } else {
+        if (location.pathname.startsWith('/cdss') || location.pathname.startsWith('/instructor')) {
+          navigate('/');
+        }
+        toast('Đã chuyển sang chế độ Sinh viên.', 's0');
+      }
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Không thể chuyển vai trò.', 's2');
+    } finally {
+      setSwitching(false);
+    }
+  };
+
+  const handleLecturerSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLecError('');
+    setSwitching(true);
+    try {
+      await loginLecturer(lecturerPassword);
+      setLecturerModalOpen(false);
+      setLecturerPassword('');
+      setShowLecPassword(false);
+      navigate('/instructor');
+      toast('Đăng nhập Giảng viên thành công.');
+    } catch (err) {
+      setLecError(err instanceof Error ? err.message : 'Mật khẩu không đúng.');
+    } finally {
+      setSwitching(false);
+    }
+  };
+
+  const handleExitLecturer = async () => {
+    setSwitching(true);
+    try {
+      await exitLecturer();
+      navigate('/');
+      toast('Đã thoát chế độ Giảng viên, quay về Sinh viên.', 's0');
+    } finally {
+      setSwitching(false);
+    }
+  };
 
   const clinicalNav: NavItem[] = isPharmacistOnly
     ? [
@@ -80,12 +134,6 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
       : []),
     { to: '/help', label: 'Hướng dẫn', icon: 9 },
   ];
-
-  const initials = user.fullName
-    .split(/\s+/)
-    .slice(-2)
-    .map((w) => w[0]?.toUpperCase() || '')
-    .join('');
 
   const pageTitle = PAGE_TITLES[location.pathname] || 'EMR-HUP';
 
@@ -165,34 +213,112 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </div>
           </div>
 
-          <div className="row">
-            <div className="avatar" aria-hidden="true">
-              {initials || 'SV'}
-            </div>
-            <div className="who">
-              <b style={{ display: 'block', fontSize: 13 }}>{user.fullName}</b>
-              <small style={{ fontSize: 12 }}>
-                {ROLE_LABELS[user.role] || user.role}
-                {user.studentCode ? ` · ${user.studentCode}` : ''}
-                {user.className ? ` · ${user.className}` : ''}
-              </small>
-            </div>
-            <button
-              type="button"
-              className="compact"
-              onClick={() => {
-                logout();
-                navigate('/auth');
+          <div className="row wrap" style={{ gap: 8 }}>
+            <div
+              className="row"
+              style={{
+                background: '#eff5f3',
+                padding: 3,
+                borderRadius: 9,
+                gap: 3,
               }}
+              role="group"
+              aria-label="Chọn chế độ làm việc"
             >
-              <Icon id={20} size={16} />
-              <span>Đăng xuất</span>
-            </button>
+              <button
+                type="button"
+                className={`compact ${user.role === 'student' ? 'primary' : ''}`}
+                style={user.role === 'student' ? undefined : { border: 'none', background: 'transparent' }}
+                disabled={switching}
+                onClick={() => handleSwitch('student')}
+              >
+                Sinh viên
+              </button>
+              <button
+                type="button"
+                className={`compact ${user.role === 'pharmacist' ? 'primary' : ''}`}
+                style={user.role === 'pharmacist' ? undefined : { border: 'none', background: 'transparent' }}
+                disabled={switching}
+                onClick={() => handleSwitch('pharmacist')}
+              >
+                Dược sĩ
+              </button>
+            </div>
+
+            {isLecturer ? (
+              <div className="row" style={{ gap: 6 }}>
+                <span className="pill">Giảng viên</span>
+                <button
+                  type="button"
+                  className="compact"
+                  disabled={switching}
+                  onClick={handleExitLecturer}
+                >
+                  <Icon id={20} size={15} /> Thoát GV
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="compact"
+                disabled={switching}
+                onClick={() => {
+                  setLecError('');
+                  setLecturerPassword('');
+                  setLecturerModalOpen(true);
+                }}
+              >
+                Giảng viên 🔒
+              </button>
+            )}
           </div>
         </header>
 
         <article className="content stack">{children}</article>
       </main>
+
+      <ModalDialog
+        open={lecturerModalOpen}
+        title="Đăng nhập Giảng viên"
+        onClose={() => setLecturerModalOpen(false)}
+        width="min(420px, 94vw)"
+      >
+        <form className="stack" onSubmit={handleLecturerSubmit}>
+          <small>
+            Nhập mật khẩu giảng viên để mở Quản lý bệnh án, Chấm bài &amp; Đáp án gợi ý.
+          </small>
+          <label htmlFor="lecturer-password-input">
+            Mật khẩu giảng viên
+            <div className="password-wrap">
+              <input
+                id="lecturer-password-input"
+                type={showLecPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                placeholder="Nhập mật khẩu..."
+                value={lecturerPassword}
+                onChange={(e) => setLecturerPassword(e.target.value)}
+                required
+                autoFocus
+              />
+              <button
+                type="button"
+                className="password-toggle"
+                onClick={() => setShowLecPassword((v) => !v)}
+              >
+                {showLecPassword ? 'Ẩn' : 'Hiện'}
+              </button>
+            </div>
+          </label>
+          {lecError && (
+            <div className="alert s2" role="alert" style={{ margin: 0 }}>
+              {lecError}
+            </div>
+          )}
+          <button type="submit" className="primary" disabled={switching}>
+            {switching ? 'Đang kiểm tra...' : 'Đăng nhập'}
+          </button>
+        </form>
+      </ModalDialog>
 
       <ModalDialog
         open={pickerOpen}

@@ -62,10 +62,10 @@ npm install
 npm run dev
 ```
 
-### Tài khoản demo sẵn có (chỉ ở `DATA_MODE=local`, mật khẩu chung: `Password123!`):
-- Sinh viên: `student@hup.edu.vn`
-- Dược sĩ CDSS: `pharmacist@hup.edu.vn`
-- Giảng viên: `lecturer@hup.edu.vn`
+### Truy cập nhanh không cần màn hình đăng nhập
+- Mở web là **vào thẳng** hệ thống ở chế độ **Sinh viên**, có nút chuyển nhanh **Sinh viên ↔ Dược sĩ** ở góc trên bên phải.
+- Bấm **Giảng viên 🔒** ở góc trên bên phải để mở hộp thoại nhập **một ô mật khẩu duy nhất** (mặc định `HUP@2026`, đổi qua biến môi trường `LECTURER_PASSWORD` ở `backend/.env` hoặc Render).
+- *(Khi deploy lên Render, nhớ đặt thêm `LECTURER_PASSWORD` và `JWT_SECRET` trong tab Environment của dịch vụ Backend).*
 
 ---
 

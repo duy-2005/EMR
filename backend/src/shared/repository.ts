@@ -34,6 +34,15 @@ export interface EmrRepository {
     role: UserRole;
   }): Promise<AuthSessionResult>;
   loginUser(email: string, password: string): Promise<AuthSessionResult>;
+  createOrResumeGuest(
+    deviceId: string,
+    role?: 'student' | 'pharmacist'
+  ): Promise<AuthSessionResult>;
+  switchGuestMode(
+    userId: string,
+    role: 'student' | 'pharmacist'
+  ): Promise<AuthSessionResult>;
+  loginLecturerWithPassword(password: string): Promise<AuthSessionResult>;
   verifyToken(token: string): Promise<UserProfile | null>;
   updateUserProfile(
     userId: string,

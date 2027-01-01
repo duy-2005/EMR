@@ -39,6 +39,11 @@ export const env = {
   supabaseUrl,
   supabaseAnonKey: supabaseAnonKey || supabaseServiceRoleKey,
   supabaseServiceRoleKey,
+  jwtSecret:
+    process.env.JWT_SECRET ||
+    process.env.LOCAL_JWT_SECRET ||
+    'dev-emr-hup-secret-change-me',
   localJwtSecret: process.env.LOCAL_JWT_SECRET || 'dev-emr-hup-secret-change-me',
+  lecturerPassword: process.env.LECTURER_PASSWORD || 'HUP@2026',
   allowRoleSelectionOnRegister: rawNodeEnv !== 'production' || process.env.ALLOW_ROLE_SELECTION === 'true',
 };

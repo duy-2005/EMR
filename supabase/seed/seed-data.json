@@ -15626,7 +15626,7 @@
       "category": "Khác",
       "packaging": "",
       "warehouse": "Nhà thuốc",
-      "classIndex": -1
+      "classIndex": null
     },
     {
       "stockIndex": 742,
@@ -16638,7 +16638,7 @@
       "category": "Khác",
       "packaging": "",
       "warehouse": "Nhà thuốc",
-      "classIndex": -1
+      "classIndex": null
     },
     {
       "stockIndex": 834,
@@ -27781,7 +27781,7 @@
       "category": "Thuốc ngoài danh mục",
       "packaging": "0",
       "warehouse": "Nội trú",
-      "classIndex": -1
+      "classIndex": null
     },
     {
       "stockIndex": 1847,
@@ -34788,7 +34788,7 @@
       "category": "Khác",
       "packaging": "",
       "warehouse": "Nội trú",
-      "classIndex": -1
+      "classIndex": null
     },
     {
       "stockIndex": 2484,
@@ -34821,7 +34821,7 @@
       "category": "Khác",
       "packaging": "",
       "warehouse": "Nội trú",
-      "classIndex": -1
+      "classIndex": null
     },
     {
       "stockIndex": 2487,
@@ -36108,7 +36108,7 @@
       "category": "Thông thường",
       "packaging": "lọ 250g",
       "warehouse": "Nội trú",
-      "classIndex": -1
+      "classIndex": null
     },
     {
       "stockIndex": 2604,

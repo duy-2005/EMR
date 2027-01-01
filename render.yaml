@@ -21,6 +21,10 @@ services:
         sync: false
       - key: ALLOW_ROLE_SELECTION
         value: "false"
+      - key: JWT_SECRET
+        generateValue: true
+      - key: LECTURER_PASSWORD
+        sync: false
 
   - type: web
     name: emr-hup-frontend

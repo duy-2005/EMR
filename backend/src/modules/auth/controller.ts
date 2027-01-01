@@ -1,5 +1,13 @@
 import { RequestHandler } from 'express';
-import { createAuthService, loginSchema, registerSchema, updateProfileSchema } from './service';
+import {
+  createAuthService,
+  guestSchema,
+  lecturerLoginSchema,
+  loginSchema,
+  registerSchema,
+  switchModeSchema,
+  updateProfileSchema,
+} from './service';
 
 export function createAuthController(service: ReturnType<typeof createAuthService>) {
   const register: RequestHandler = async (req, res, next) => {
@@ -40,5 +48,32 @@ export function createAuthController(service: ReturnType<typeof createAuthServic
     }
   };
 
-  return { register, login, logout, me, updateMe };
+  const guest: RequestHandler = async (req, res, next) => {
+    try {
+      const body = guestSchema.parse(req.body || {});
+      res.json(await service.guest(body));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  const switchMode: RequestHandler = async (req, res, next) => {
+    try {
+      const body = switchModeSchema.parse(req.body);
+      res.json(await service.switchMode(req.user!.id, body));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  const lecturerLogin: RequestHandler = async (req, res, next) => {
+    try {
+      const body = lecturerLoginSchema.parse(req.body);
+      res.json(await service.lecturerLogin(body));
+    } catch (err) {
+      next(err);
+    }
+  };
+
+  return { register, login, logout, me, updateMe, guest, switchMode, lecturerLogin };
 }

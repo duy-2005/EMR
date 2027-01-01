@@ -32,7 +32,7 @@ interface ExerciseDetailResponse {
 }
 
 export const ExerciseDetailPage: React.FC = () => {
-  const { user } = useAuth();
+  const { user, refreshMe } = useAuth();
   const {
     patientCode,
     patientState,
@@ -46,6 +46,7 @@ export const ExerciseDetailPage: React.FC = () => {
   const [detail, setDetail] = useState<ExerciseDetailResponse | null>(null);
   const [studentName, setStudentName] = useState('');
   const [studentCode, setStudentCode] = useState('');
+  const [className, setClassName] = useState('');
   const [answer, setAnswer] = useState('');
   const [refs, setRefs] = useState('');
   const [dirty, setDirty] = useState(false);
@@ -56,8 +57,12 @@ export const ExerciseDetailPage: React.FC = () => {
     try {
       const res = await apiRequest<ExerciseDetailResponse>(`/api/exercises/${patientCode}`);
       setDetail(res);
-      setStudentName(res.submission?.studentName || user?.fullName || '');
+      setStudentName(
+        res.submission?.studentName ||
+          (user?.fullName === 'Sinh viên thực hành' ? '' : user?.fullName || '')
+      );
       setStudentCode(res.submission?.studentCode || user?.studentCode || '');
+      setClassName(res.submission?.className || user?.className || '');
       setAnswer(res.submission?.answer || '');
       setRefs(res.submission?.refs || '');
       setDirty(false);
@@ -93,10 +98,11 @@ export const ExerciseDetailPage: React.FC = () => {
         `/api/exercises/${patientCode}/draft`,
         {
           method: 'PUT',
-          body: JSON.stringify({ studentName, studentCode, answer, refs }),
+          body: JSON.stringify({ studentName, studentCode, className, answer, refs }),
         }
       );
       setDetail((prev) => (prev ? { ...prev, submission: res.submission } : prev));
+      await refreshMe();
       setDirty(false);
       toast('Đã lưu nháp bài làm trên hệ thống.', 's0');
     } catch (err) {
@@ -119,8 +125,9 @@ export const ExerciseDetailPage: React.FC = () => {
         selfAssessmentHint: string;
       }>(`/api/exercises/${patientCode}/submit`, {
         method: 'POST',
-        body: JSON.stringify({ studentName, studentCode, answer, refs }),
+        body: JSON.stringify({ studentName, studentCode, className, answer, refs }),
       });
+      await refreshMe();
       setDetail((prev) =>
         prev
           ? {
@@ -295,10 +302,11 @@ export const ExerciseDetailPage: React.FC = () => {
                 <Icon id={2} /> Bài làm của sinh viên
               </h3>
 
-              <div className="tw">
+              <div className="filters" style={{ gridTemplateColumns: '1.4fr 1fr 1fr' }}>
                 <label>
-                  Họ và tên (tự điền từ tài khoản)
+                  Họ và tên
                   <input
+                    placeholder="Nguyễn Văn A"
                     value={studentName}
                     onChange={(e) => {
                       setStudentName(e.target.value);
@@ -309,9 +317,21 @@ export const ExerciseDetailPage: React.FC = () => {
                 <label>
                   Mã sinh viên
                   <input
+                    placeholder="2201001"
                     value={studentCode}
                     onChange={(e) => {
                       setStudentCode(e.target.value);
+                      setDirty(true);
+                    }}
+                  />
+                </label>
+                <label>
+                  Lớp
+                  <input
+                    placeholder="Dược K77A"
+                    value={className}
+                    onChange={(e) => {
+                      setClassName(e.target.value);
                       setDirty(true);
                     }}
                   />

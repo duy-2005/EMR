@@ -166,10 +166,26 @@ export class LocalRepository implements EmrRepository {
     };
   }
 
-  private signToken(user: UserProfile): string {
-    return jwt.sign({ sub: user.id, role: user.role, email: user.email }, env.localJwtSecret, {
-      expiresIn: '7d',
-    });
+  private signToken(
+    user: UserProfile,
+    kind: 'guest' | 'lecturer' | 'user' = 'user'
+  ): string {
+    return jwt.sign(
+      { sub: user.id, role: user.role, email: user.email, kind },
+      env.jwtSecret,
+      { expiresIn: '7d' }
+    );
+  }
+
+  private verifyPasswordExact(inputPassword: string, expectedPassword: string): boolean {
+    const a = crypto.createHash('sha256').update(inputPassword).digest();
+    const b = crypto.createHash('sha256').update(expectedPassword).digest();
+    return crypto.timingSafeEqual(a, b);
+  }
+
+  private sanitizeDeviceId(deviceId: string): string {
+    const cleaned = (deviceId || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 48);
+    return cleaned || crypto.randomUUID().replace(/-/g, '').slice(0, 16);
   }
 
   async registerUser(input: {
@@ -213,15 +229,82 @@ export class LocalRepository implements EmrRepository {
       throw new AppError(401, 'Email hoặc mật khẩu không đúng.');
     }
     const pub = this.toPublicUser(userRow);
-    return { token: this.signToken(pub), user: pub };
+    return { token: this.signToken(pub, 'user'), user: pub };
+  }
+
+  async createOrResumeGuest(
+    deviceId: string,
+    role: 'student' | 'pharmacist' = 'student'
+  ): Promise<AuthSessionResult> {
+    const safeId = this.sanitizeDeviceId(deviceId);
+    const id = `guest-${safeId}`;
+    let userRow = this.users.get(id);
+    if (!userRow) {
+      userRow = {
+        id,
+        email: `guest.${safeId}@guest.emr-hup.local`,
+        fullName: 'Sinh viên thực hành',
+        studentCode: null,
+        className: null,
+        role: 'student',
+        passwordHash: '',
+        createdAt: new Date().toISOString(),
+      };
+      this.users.set(id, userRow);
+    }
+    const effectiveRole: 'student' | 'pharmacist' = role === 'pharmacist' ? 'pharmacist' : 'student';
+    const pub: UserProfile = {
+      ...this.toPublicUser(userRow),
+      role: effectiveRole,
+    };
+    return { token: this.signToken(pub, 'guest'), user: pub };
+  }
+
+  async switchGuestMode(
+    userId: string,
+    role: 'student' | 'pharmacist'
+  ): Promise<AuthSessionResult> {
+    const userRow = this.users.get(userId);
+    if (!userRow) throw new AppError(404, 'Không tìm thấy phiên người dùng.');
+    const effectiveRole: 'student' | 'pharmacist' = role === 'pharmacist' ? 'pharmacist' : 'student';
+    const pub: UserProfile = {
+      ...this.toPublicUser(userRow),
+      role: effectiveRole,
+    };
+    return { token: this.signToken(pub, 'guest'), user: pub };
+  }
+
+  async loginLecturerWithPassword(password: string): Promise<AuthSessionResult> {
+    if (!this.verifyPasswordExact(password, env.lecturerPassword)) {
+      throw new AppError(401, 'Mật khẩu giảng viên không đúng.');
+    }
+    const lec = this.users.get('demo-lecturer-1');
+    if (!lec) throw new AppError(500, 'Chưa khởi tạo tài khoản giảng viên.');
+    const pub = this.toPublicUser(lec);
+    return { token: this.signToken(pub, 'lecturer'), user: pub };
   }
 
   async verifyToken(token: string): Promise<UserProfile | null> {
     try {
-      const payload = jwt.verify(token, env.localJwtSecret) as { sub?: string };
+      const payload = jwt.verify(token, env.jwtSecret) as {
+        sub?: string;
+        role?: UserRole;
+        kind?: 'guest' | 'lecturer' | 'user';
+      };
       if (!payload.sub) return null;
       const userRow = this.users.get(payload.sub);
-      return userRow ? this.toPublicUser(userRow) : null;
+      if (!userRow) return null;
+      const pub = this.toPublicUser(userRow);
+      if (payload.kind === 'guest') {
+        const guestRole: 'student' | 'pharmacist' =
+          payload.role === 'pharmacist' ? 'pharmacist' : 'student';
+        return { ...pub, role: guestRole };
+      }
+      if (payload.kind === 'lecturer') {
+        if (!['lecturer', 'admin'].includes(pub.role)) return null;
+        return pub;
+      }
+      return pub;
     } catch {
       return null;
     }
