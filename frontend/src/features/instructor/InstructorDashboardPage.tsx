@@ -166,7 +166,7 @@ export const InstructorDashboardPage: React.FC = () => {
       {stats && (
         <div className="stats">
           <div className="card stat">
-            <small>Sinh viên đã đăng ký</small>
+            <small>Sinh viên có bài nộp</small>
             <div>
               <strong>{stats.studentCount}</strong>
             </div>

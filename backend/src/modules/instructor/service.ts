@@ -107,13 +107,12 @@ export function createInstructorService(repo: EmrRepository) {
     },
 
     async getStats() {
-      const [profiles, exercises, submissions, logs] = await Promise.all([
-        repo.listProfiles(),
+      const [exercises, submissions, logs] = await Promise.all([
         repo.getExercises(),
         repo.getAllSubmissions(),
         repo.getCdssLogs(),
       ]);
-      const studentCount = profiles.filter((p) => p.role === 'student').length;
+      const studentCount = new Set(submissions.map((s) => s.userId)).size;
       const submittedCount = submissions.filter(
         (s) => s.status === 'submitted' || s.status === 'graded'
       ).length;
