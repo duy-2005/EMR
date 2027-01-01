@@ -80,3 +80,18 @@ Mật khẩu Giảng viên khi chạy local: xem biến `LECTURER_PASSWORD` tron
    - **`emr-hup-backend`**: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `LECTURER_PASSWORD` *(tối thiểu 8 ký tự, khác `HUP@2026`)*, `CORS_ORIGIN` *(URL frontend, không có dấu `/` cuối)*. `JWT_SECRET` được Render tự sinh.
    - **`emr-hup-frontend`**: `VITE_API_BASE_URL` *(URL backend, không có dấu `/` cuối)*.
 4. Redeploy cả 2 dịch vụ sau khi cập nhật `CORS_ORIGIN` và `VITE_API_BASE_URL`.
+
+---
+
+## 4. Giữ Render không ngủ (Keep-Alive Cron Job)
+
+Render gói miễn phí sẽ tự ngủ sau 15 phút không có truy cập. Có 2 cách miễn phí để ping `GET /api/health` mỗi 10 phút:
+
+- **Cách 1 (khuyên dùng, chuẩn giờ tuyệt đối): [cron-job.org](https://cron-job.org/)**
+  - Tạo tài khoản miễn phí → **Create Cronjob**.
+  - URL: `https://<ten-backend-cua-ban>.onrender.com/api/health`
+  - Schedule: **Every 10 minutes** → Save.
+- **Cách 2 (tích hợp sẵn trong repo): GitHub Actions** ([`.github/workflows/keep-alive.yml`](.github/workflows/keep-alive.yml))
+  - Vào GitHub repo → **Settings → Secrets and variables → Actions → New repository secret**.
+  - Name: `RENDER_BACKEND_URL`, Value: `https://<ten-backend-cua-ban>.onrender.com`.
+  - *(Lưu ý: cron của GitHub Actions gói miễn phí đôi khi lệch 2–5 phút; nên dùng Cách 1 nếu muốn gần như 100% không bao giờ bị ngủ).*

@@ -44,6 +44,19 @@ export function createApp(repo: EmrRepository): Express {
     next();
   });
 
+  // Lightweight health/keep-alive endpoints (bypass rate limiter so Render & cron-job pings never get throttled)
+  app.head('/api/health', (_req, res) => {
+    res.status(200).end();
+  });
+
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      mode: repo.mode,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
   if (env.nodeEnv === 'production') {
     app.use(
       '/api',
@@ -55,14 +68,6 @@ export function createApp(repo: EmrRepository): Express {
       })
     );
   }
-
-  app.get('/api/health', (_req, res) => {
-    res.json({
-      ok: true,
-      mode: repo.mode,
-      timestamp: new Date().toISOString(),
-    });
-  });
 
   app.use('/api/auth', createAuthRouter(repo, requireAuth));
   app.use('/api/patients', createPatientsRouter(repo, requireAuth));

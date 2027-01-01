@@ -36,6 +36,56 @@ function assertDb<T>(res: { data: T; error: { message: string } | null }, contex
 export class SupabaseRepository implements EmrRepository {
   readonly mode = 'supabase' as const;
 
+  // In-memory cache to avoid redundant Supabase round-trips on static/semi-static data
+  private static readonly SEMI_STATIC_TTL_MS = 5 * 60 * 1000;
+  private static readonly PROFILE_TTL_MS = 60 * 1000;
+  private static readonly MAX_PROFILE_CACHE = 2000;
+
+  private referencePromise: Promise<ReferenceMetadata> | null = null;
+  private drugClassesPromise: Promise<DrugClassItem[]> | null = null;
+  private drugsStockPromise: Promise<DrugStockItem[]> | null = null;
+
+  private patientsCache: { data: PatientRecord[]; expiresAt: number } | null = null;
+  private patientsInFlight: Promise<PatientRecord[]> | null = null;
+
+  private exercisesCache: { data: ExerciseItem[]; expiresAt: number } | null = null;
+  private exercisesInFlight: Promise<ExerciseItem[]> | null = null;
+
+  private cdssRulesCache: { data: CdssRule[]; expiresAt: number } | null = null;
+  private cdssRulesInFlight: Promise<CdssRule[]> | null = null;
+
+  private profileCache = new Map<string, { data: UserProfile; expiresAt: number }>();
+
+  private setCachedProfile(profile: UserProfile): void {
+    if (this.profileCache.size >= SupabaseRepository.MAX_PROFILE_CACHE) {
+      const oldestKey = this.profileCache.keys().next().value;
+      if (oldestKey) this.profileCache.delete(oldestKey);
+    }
+    this.profileCache.set(profile.id, {
+      data: profile,
+      expiresAt: Date.now() + SupabaseRepository.PROFILE_TTL_MS,
+    });
+  }
+
+  private getCachedProfile(userId: string): UserProfile | null {
+    const entry = this.profileCache.get(userId);
+    if (!entry) return null;
+    if (Date.now() > entry.expiresAt) {
+      this.profileCache.delete(userId);
+      return null;
+    }
+    return entry.data;
+  }
+
+  private invalidatePatientCaches(): void {
+    this.patientsCache = null;
+    this.exercisesCache = null;
+  }
+
+  private invalidateCdssRulesCache(): void {
+    this.cdssRulesCache = null;
+  }
+
   private mapProfile(row: Record<string, unknown>): UserProfile {
     return {
       id: String(row.id),
@@ -194,8 +244,11 @@ export class SupabaseRepository implements EmrRepository {
           .eq('id', profile.id)
           .select('*')
           .single();
-        return this.mapProfile(assertDb(promoted, 'Cập nhật vai trò giảng viên'));
+        const updated = this.mapProfile(assertDb(promoted, 'Cập nhật vai trò giảng viên'));
+        this.setCachedProfile(updated);
+        return updated;
       }
+      this.setCachedProfile(profile);
       return profile;
     }
 
@@ -218,7 +271,9 @@ export class SupabaseRepository implements EmrRepository {
       .eq('id', created.data.user.id)
       .maybeSingle();
     if (profRes.data) {
-      return this.mapProfile(profRes.data);
+      const profile = this.mapProfile(profRes.data);
+      this.setCachedProfile(profile);
+      return profile;
     }
 
     // Fallback upsert in case trigger has not completed
@@ -235,7 +290,9 @@ export class SupabaseRepository implements EmrRepository {
       )
       .select('*')
       .single();
-    return this.mapProfile(assertDb(inserted, 'Tạo hồ sơ người dùng'));
+    const profile = this.mapProfile(assertDb(inserted, 'Tạo hồ sơ người dùng'));
+    this.setCachedProfile(profile);
+    return profile;
   }
 
   async createOrResumeGuest(
@@ -259,11 +316,15 @@ export class SupabaseRepository implements EmrRepository {
     userId: string,
     role: 'student' | 'pharmacist'
   ): Promise<AuthSessionResult> {
-    const admin = getSupabaseAdmin();
-    const res = await admin.from('profiles').select('*').eq('id', userId).maybeSingle();
-    if (res.error) throw new AppError(500, res.error.message);
-    if (!res.data) throw new AppError(404, 'Không tìm thấy hồ sơ người dùng.');
-    const profile = this.mapProfile(res.data);
+    let profile = this.getCachedProfile(userId);
+    if (!profile) {
+      const admin = getSupabaseAdmin();
+      const res = await admin.from('profiles').select('*').eq('id', userId).maybeSingle();
+      if (res.error) throw new AppError(500, res.error.message);
+      if (!res.data) throw new AppError(404, 'Không tìm thấy hồ sơ người dùng.');
+      profile = this.mapProfile(res.data);
+      this.setCachedProfile(profile);
+    }
     const effectiveRole: 'student' | 'pharmacist' = role === 'pharmacist' ? 'pharmacist' : 'student';
     return {
       token: this.signAppToken(profile.id, effectiveRole, 'guest'),
@@ -287,7 +348,6 @@ export class SupabaseRepository implements EmrRepository {
   }
 
   async verifyToken(token: string): Promise<UserProfile | null> {
-    const admin = getSupabaseAdmin();
     try {
       const payload = jwt.verify(token, env.jwtSecret) as {
         sub?: string;
@@ -297,9 +357,14 @@ export class SupabaseRepository implements EmrRepository {
       if (!payload?.sub || (payload.kind !== 'guest' && payload.kind !== 'lecturer')) {
         return null;
       }
-      const profRes = await admin.from('profiles').select('*').eq('id', payload.sub).maybeSingle();
-      if (profRes.error || !profRes.data) return null;
-      const profile = this.mapProfile(profRes.data);
+      let profile = this.getCachedProfile(payload.sub);
+      if (!profile) {
+        const admin = getSupabaseAdmin();
+        const profRes = await admin.from('profiles').select('*').eq('id', payload.sub).maybeSingle();
+        if (profRes.error || !profRes.data) return null;
+        profile = this.mapProfile(profRes.data);
+        this.setCachedProfile(profile);
+      }
       if (payload.kind === 'guest') {
         const guestRole: 'student' | 'pharmacist' =
           payload.role === 'pharmacist' ? 'pharmacist' : 'student';
@@ -322,91 +387,121 @@ export class SupabaseRepository implements EmrRepository {
     if (patch.studentCode !== undefined) updateBody.student_code = patch.studentCode?.trim() || null;
     if (patch.className !== undefined) updateBody.class_name = patch.className?.trim() || null;
     const res = await admin.from('profiles').update(updateBody).eq('id', userId).select('*').single();
-    return this.mapProfile(assertDb(res, 'Cập nhật hồ sơ'));
+    const updated = this.mapProfile(assertDb(res, 'Cập nhật hồ sơ'));
+    this.setCachedProfile(updated);
+    return updated;
   }
 
   async getReference(): Promise<ReferenceMetadata> {
-    const admin = getSupabaseAdmin();
-    const res = await admin.from('app_reference').select('value').eq('key', 'emr_reference_v1').single();
-    return assertDb(res, 'Tải dữ liệu tham chiếu').value as ReferenceMetadata;
+    if (!this.referencePromise) {
+      this.referencePromise = (async () => {
+        const admin = getSupabaseAdmin();
+        const res = await admin.from('app_reference').select('value').eq('key', 'emr_reference_v1').single();
+        return assertDb(res, 'Tải dữ liệu tham chiếu').value as ReferenceMetadata;
+      })().catch((err) => {
+        this.referencePromise = null;
+        throw err;
+      });
+    }
+    return this.referencePromise;
   }
 
   async getDrugClasses(): Promise<DrugClassItem[]> {
-    const admin = getSupabaseAdmin();
-    const res = await admin.from('drug_classes').select('*').order('class_index', { ascending: true });
-    return assertDb(res, 'Tải nhóm dược lý').map((r) => ({
-      classIndex: Number(r.class_index),
-      groupName: String(r.group_name),
-      summary: String(r.summary),
-    }));
+    if (!this.drugClassesPromise) {
+      this.drugClassesPromise = (async () => {
+        const admin = getSupabaseAdmin();
+        const res = await admin.from('drug_classes').select('*').order('class_index', { ascending: true });
+        return assertDb(res, 'Tải nhóm dược lý').map((r) => ({
+          classIndex: Number(r.class_index),
+          groupName: String(r.group_name),
+          summary: String(r.summary),
+        }));
+      })().catch((err) => {
+        this.drugClassesPromise = null;
+        throw err;
+      });
+    }
+    return this.drugClassesPromise;
   }
 
   async getDrugsStock(): Promise<DrugStockItem[]> {
-    const admin = getSupabaseAdmin();
-    const all: Record<string, unknown>[] = [];
-    const pageSize = 1000;
-    for (let from = 0; ; from += pageSize) {
-      const res = await admin
-        .from('drugs_stock')
-        .select('*')
-        .order('stock_index', { ascending: true })
-        .range(from, from + pageSize - 1);
-      const chunk = assertDb(res, 'Tải kho thuốc');
-      all.push(...chunk);
-      if (chunk.length < pageSize) break;
-    }
+    if (!this.drugsStockPromise) {
+      this.drugsStockPromise = (async () => {
+        const admin = getSupabaseAdmin();
+        const all: Record<string, unknown>[] = [];
+        const pageSize = 1000;
+        for (let from = 0; ; from += pageSize) {
+          const res = await admin
+            .from('drugs_stock')
+            .select('*')
+            .order('stock_index', { ascending: true })
+            .range(from, from + pageSize - 1);
+          const chunk = assertDb(res, 'Tải kho thuốc');
+          all.push(...chunk);
+          if (chunk.length < pageSize) break;
+        }
 
-    const dupCounts = new Map<string, number>();
-    for (const r of all) {
-      const k = `${r.warehouse}:${r.service_code}`;
-      dupCounts.set(k, (dupCounts.get(k) || 0) + 1);
-    }
+        const dupCounts = new Map<string, number>();
+        for (const r of all) {
+          const k = `${r.warehouse}:${r.service_code}`;
+          dupCounts.set(k, (dupCounts.get(k) || 0) + 1);
+        }
 
-    return all.map((r) => ({
-      stockIndex: Number(r.stock_index),
-      serviceCode: String(r.service_code),
-      brandName: String(r.brand_name),
-      strength: String(r.strength || ''),
-      activeIngredient: String(r.active_ingredient || ''),
-      category: String(r.category || ''),
-      packaging: String(r.packaging || ''),
-      warehouse: String(r.warehouse || ''),
-      classIndex: r.class_index == null ? null : Number(r.class_index),
-      duplicateInWarehouse: (dupCounts.get(`${r.warehouse}:${r.service_code}`) || 0) > 1,
-    }));
+        return all.map((r) => ({
+          stockIndex: Number(r.stock_index),
+          serviceCode: String(r.service_code),
+          brandName: String(r.brand_name),
+          strength: String(r.strength || ''),
+          activeIngredient: String(r.active_ingredient || ''),
+          category: String(r.category || ''),
+          packaging: String(r.packaging || ''),
+          warehouse: String(r.warehouse || ''),
+          classIndex: r.class_index == null ? null : Number(r.class_index),
+          duplicateInWarehouse: (dupCounts.get(`${r.warehouse}:${r.service_code}`) || 0) > 1,
+        }));
+      })().catch((err) => {
+        this.drugsStockPromise = null;
+        throw err;
+      });
+    }
+    return this.drugsStockPromise;
   }
 
   async getPatients(): Promise<PatientRecord[]> {
-    const admin = getSupabaseAdmin();
-    const [pRes, fRes] = await Promise.all([
-      admin.from('patients').select('*').order('case_index', { ascending: true }),
-      admin.from('clinical_frames').select('*').order('frame_index', { ascending: true }),
-    ]);
-    const patientsRows = assertDb(pRes, 'Tải bệnh án');
-    const framesRows = assertDb(fRes, 'Tải mốc lâm sàng');
-
-    const framesByPatient = new Map<string, ClinicalFrame[]>();
-    for (const fr of framesRows) {
-      const pid = String(fr.patient_id);
-      const list = framesByPatient.get(pid) || [];
-      list.push(this.mapFrame(fr));
-      framesByPatient.set(pid, list);
+    if (this.patientsCache && Date.now() < this.patientsCache.expiresAt) {
+      return this.patientsCache.data;
     }
-    return patientsRows.map((p) => this.mapPatient(p, framesByPatient.get(String(p.id)) || []));
+    if (!this.patientsInFlight) {
+      this.patientsInFlight = (async () => {
+        const admin = getSupabaseAdmin();
+        const [pRes, fRes] = await Promise.all([
+          admin.from('patients').select('*').order('case_index', { ascending: true }),
+          admin.from('clinical_frames').select('*').order('frame_index', { ascending: true }),
+        ]);
+        const patientsRows = assertDb(pRes, 'Tải bệnh án');
+        const framesRows = assertDb(fRes, 'Tải mốc lâm sàng');
+
+        const framesByPatient = new Map<string, ClinicalFrame[]>();
+        for (const fr of framesRows) {
+          const pid = String(fr.patient_id);
+          const list = framesByPatient.get(pid) || [];
+          list.push(this.mapFrame(fr));
+          framesByPatient.set(pid, list);
+        }
+        const data = patientsRows.map((p) => this.mapPatient(p, framesByPatient.get(String(p.id)) || []));
+        this.patientsCache = { data, expiresAt: Date.now() + SupabaseRepository.SEMI_STATIC_TTL_MS };
+        return data;
+      })().finally(() => {
+        this.patientsInFlight = null;
+      });
+    }
+    return this.patientsInFlight;
   }
 
   async getPatientByCode(code: string): Promise<PatientRecord | null> {
-    const admin = getSupabaseAdmin();
-    const pRes = await admin.from('patients').select('*').eq('code', code.toUpperCase()).maybeSingle();
-    if (pRes.error) throw new AppError(500, pRes.error.message);
-    if (!pRes.data) return null;
-    const fRes = await admin
-      .from('clinical_frames')
-      .select('*')
-      .eq('patient_id', pRes.data.id)
-      .order('frame_index', { ascending: true });
-    const frames = assertDb(fRes, 'Tải mốc lâm sàng').map((r) => this.mapFrame(r));
-    return this.mapPatient(pRes.data, frames);
+    const normalized = code.toUpperCase();
+    const patients = await this.getPatients();
+    return patients.find((p) => p.code.toUpperCase() === normalized) || null;
   }
 
   private normalizeFrames(frames: ClinicalFrame[]): ClinicalFrame[] {
@@ -543,6 +638,7 @@ export class SupabaseRepository implements EmrRepository {
       .select('*')
       .single();
     const exRow = assertDb(exInsert, 'Tạo bài tập');
+    this.invalidatePatientCaches();
 
     return {
       patient: this.mapPatient(pRow, frameRows.map((r) => this.mapFrame(r))),
@@ -661,6 +757,7 @@ export class SupabaseRepository implements EmrRepository {
       if (exUpd.error) throw new AppError(500, `Cập nhật bài tập: ${exUpd.error.message}`);
     }
 
+    this.invalidatePatientCaches();
     const updatedPatient = (await this.getPatientByCode(code))!;
     const updatedEx = (await this.getExerciseByPatientCode(code))!;
     return { patient: updatedPatient, exercise: updatedEx };
@@ -670,6 +767,7 @@ export class SupabaseRepository implements EmrRepository {
     const admin = getSupabaseAdmin();
     const res = await admin.from('patients').delete().eq('code', code.toUpperCase()).select('id');
     const deleted = assertDb(res, 'Xóa bệnh án');
+    if (deleted.length > 0) this.invalidatePatientCaches();
     return deleted.length > 0;
   }
 
@@ -734,9 +832,21 @@ export class SupabaseRepository implements EmrRepository {
   }
 
   async getCdssRules(): Promise<CdssRule[]> {
-    const admin = getSupabaseAdmin();
-    const res = await admin.from('cdss_rules').select('*').order('created_at', { ascending: false });
-    return assertDb(res, 'Tải quy tắc CDSS').map((r) => this.mapRule(r));
+    if (this.cdssRulesCache && Date.now() < this.cdssRulesCache.expiresAt) {
+      return this.cdssRulesCache.data;
+    }
+    if (!this.cdssRulesInFlight) {
+      this.cdssRulesInFlight = (async () => {
+        const admin = getSupabaseAdmin();
+        const res = await admin.from('cdss_rules').select('*').order('created_at', { ascending: false });
+        const data = assertDb(res, 'Tải quy tắc CDSS').map((r) => this.mapRule(r));
+        this.cdssRulesCache = { data, expiresAt: Date.now() + SupabaseRepository.SEMI_STATIC_TTL_MS };
+        return data;
+      })().finally(() => {
+        this.cdssRulesInFlight = null;
+      });
+    }
+    return this.cdssRulesInFlight;
   }
 
   async createCdssRule(input: {
@@ -762,6 +872,7 @@ export class SupabaseRepository implements EmrRepository {
       })
       .select('*')
       .single();
+    this.invalidateCdssRulesCache();
     return this.mapRule(assertDb(res, 'Tạo quy tắc CDSS'));
   }
 
@@ -787,6 +898,7 @@ export class SupabaseRepository implements EmrRepository {
 
     const res = await admin.from('cdss_rules').update(body).eq('id', id).select('*').maybeSingle();
     if (res.error) throw new AppError(500, res.error.message);
+    if (res.data) this.invalidateCdssRulesCache();
     return res.data ? this.mapRule(res.data) : null;
   }
 
@@ -794,6 +906,7 @@ export class SupabaseRepository implements EmrRepository {
     const admin = getSupabaseAdmin();
     const res = await admin.from('cdss_rules').delete().eq('id', id).select('id');
     const deleted = assertDb(res, 'Xóa quy tắc CDSS');
+    if (deleted.length > 0) this.invalidateCdssRulesCache();
     return deleted.length > 0;
   }
 
@@ -865,45 +978,43 @@ export class SupabaseRepository implements EmrRepository {
   }
 
   async getExercises(): Promise<ExerciseItem[]> {
-    const admin = getSupabaseAdmin();
-    const res = await admin
-      .from('exercises')
-      .select('*, patients(code)')
-      .order('case_index', { ascending: true });
-    return assertDb(res, 'Tải bài tập').map((r) => {
-      const pJoin = r.patients as Record<string, unknown> | undefined;
-      return {
-        id: String(r.id),
-        patientId: String(r.patient_id),
-        patientCode: String(pJoin?.code || ''),
-        caseIndex: Number(r.case_index),
-        title: String(r.title),
-        prompt: String(r.prompt),
-        selfAssessmentHint: String(r.self_assessment_hint || ''),
-        demoDrug: r.demo_drug ? String(r.demo_drug) : null,
-        sourceNote: r.source_note ? String(r.source_note) : null,
-      };
-    });
+    if (this.exercisesCache && Date.now() < this.exercisesCache.expiresAt) {
+      return this.exercisesCache.data;
+    }
+    if (!this.exercisesInFlight) {
+      this.exercisesInFlight = (async () => {
+        const admin = getSupabaseAdmin();
+        const res = await admin
+          .from('exercises')
+          .select('*, patients(code)')
+          .order('case_index', { ascending: true });
+        const data = assertDb(res, 'Tải bài tập').map((r) => {
+          const pJoin = r.patients as Record<string, unknown> | undefined;
+          return {
+            id: String(r.id),
+            patientId: String(r.patient_id),
+            patientCode: String(pJoin?.code || ''),
+            caseIndex: Number(r.case_index),
+            title: String(r.title),
+            prompt: String(r.prompt),
+            selfAssessmentHint: String(r.self_assessment_hint || ''),
+            demoDrug: r.demo_drug ? String(r.demo_drug) : null,
+            sourceNote: r.source_note ? String(r.source_note) : null,
+          };
+        });
+        this.exercisesCache = { data, expiresAt: Date.now() + SupabaseRepository.SEMI_STATIC_TTL_MS };
+        return data;
+      })().finally(() => {
+        this.exercisesInFlight = null;
+      });
+    }
+    return this.exercisesInFlight;
   }
 
   async getExerciseByPatientCode(patientCode: string): Promise<ExerciseItem | null> {
-    const admin = getSupabaseAdmin();
-    const patient = await this.getPatientByCode(patientCode);
-    if (!patient) return null;
-    const res = await admin.from('exercises').select('*').eq('patient_id', patient.id).maybeSingle();
-    if (res.error) throw new AppError(500, res.error.message);
-    if (!res.data) return null;
-    return {
-      id: String(res.data.id),
-      patientId: String(res.data.patient_id),
-      patientCode: patient.code,
-      caseIndex: Number(res.data.case_index),
-      title: String(res.data.title),
-      prompt: String(res.data.prompt),
-      selfAssessmentHint: String(res.data.self_assessment_hint || ''),
-      demoDrug: res.data.demo_drug ? String(res.data.demo_drug) : null,
-      sourceNote: res.data.source_note ? String(res.data.source_note) : null,
-    };
+    const normalized = patientCode.toUpperCase();
+    const exercises = await this.getExercises();
+    return exercises.find((e) => e.patientCode.toUpperCase() === normalized) || null;
   }
 
   async getSubmission(userId: string, exerciseId: string): Promise<ExerciseSubmission | null> {
