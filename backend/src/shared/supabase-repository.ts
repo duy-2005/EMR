@@ -940,7 +940,7 @@ export class SupabaseRepository implements EmrRepository {
     const admin = getSupabaseAdmin();
     const res = await admin
       .from('exercise_submissions')
-      .select('*, exercises(title, case_index, patients(code)), profiles(email, class_name)')
+      .select('*, exercises(title, case_index, patients(code)), profiles!exercise_submissions_user_id_fkey(email, class_name)')
       .eq('user_id', userId)
       .eq('exercise_id', exerciseId)
       .maybeSingle();
@@ -952,7 +952,7 @@ export class SupabaseRepository implements EmrRepository {
     const admin = getSupabaseAdmin();
     const res = await admin
       .from('exercise_submissions')
-      .select('*, exercises(title, case_index, patients(code)), profiles(email, class_name)')
+      .select('*, exercises(title, case_index, patients(code)), profiles!exercise_submissions_user_id_fkey(email, class_name)')
       .eq('user_id', userId);
     return assertDb(res, 'Tải bài nộp của sinh viên').map((r) => this.mapSubmission(r));
   }
@@ -961,7 +961,7 @@ export class SupabaseRepository implements EmrRepository {
     const admin = getSupabaseAdmin();
     const res = await admin
       .from('exercise_submissions')
-      .select('*, exercises(title, case_index, self_assessment_hint, patients(code)), profiles(email, class_name)')
+      .select('*, exercises(title, case_index, self_assessment_hint, patients(code)), profiles!exercise_submissions_user_id_fkey(email, class_name)')
       .order('updated_at', { ascending: false });
     return assertDb(res, 'Tải tất cả bài nộp').map((r) => this.mapSubmission(r));
   }
@@ -970,7 +970,7 @@ export class SupabaseRepository implements EmrRepository {
     const admin = getSupabaseAdmin();
     const res = await admin
       .from('exercise_submissions')
-      .select('*, exercises(title, case_index, patients(code)), profiles(email, class_name)')
+      .select('*, exercises(title, case_index, patients(code)), profiles!exercise_submissions_user_id_fkey(email, class_name)')
       .eq('id', id)
       .maybeSingle();
     if (res.error) throw new AppError(500, res.error.message);
@@ -1006,7 +1006,7 @@ export class SupabaseRepository implements EmrRepository {
     const res = await admin
       .from('exercise_submissions')
       .upsert(body, { onConflict: 'user_id,exercise_id' })
-      .select('*, exercises(title, case_index, patients(code)), profiles(email, class_name)')
+      .select('*, exercises(title, case_index, patients(code)), profiles!exercise_submissions_user_id_fkey(email, class_name)')
       .single();
     return this.mapSubmission(assertDb(res, 'Lưu bài nộp'), input.patientCode);
   }
@@ -1038,7 +1038,7 @@ export class SupabaseRepository implements EmrRepository {
         updated_at: now,
       })
       .eq('id', id)
-      .select('*, exercises(title, case_index, patients(code)), profiles(email, class_name)')
+      .select('*, exercises(title, case_index, patients(code)), profiles!exercise_submissions_user_id_fkey(email, class_name)')
       .maybeSingle();
     if (res.error) throw new AppError(500, res.error.message);
     return res.data ? this.mapSubmission(res.data) : null;
