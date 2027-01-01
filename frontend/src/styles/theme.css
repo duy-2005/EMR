@@ -666,6 +666,22 @@ table.emr-table tbody tr:hover td {
   transition: width 0.25s ease;
 }
 
+.skeleton-bar {
+  border-radius: 6px;
+  background: linear-gradient(90deg, #eaf0ee 25%, #f4f8f7 50%, #eaf0ee 75%);
+  background-size: 200% 100%;
+  animation: emr-shimmer 1.2s ease-in-out infinite;
+}
+
+@keyframes emr-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
 .password-wrap {
   position: relative;
   display: flex;

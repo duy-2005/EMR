@@ -72,7 +72,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const data = await apiRequest<EffectivePatientState>(`/api/patients/${target}`);
         setPatientState(data);
       } catch (err) {
-        toast(err instanceof Error ? err.message : 'Không tải được hồ sơ bệnh nhân.', 's2');
+        const status = (err as { status?: number })?.status;
+        if (status !== 401) {
+          toast(err instanceof Error ? err.message : 'Không tải được hồ sơ bệnh nhân.', 's2');
+        }
       } finally {
         setPatientLoading(false);
       }

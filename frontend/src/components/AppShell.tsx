@@ -42,18 +42,17 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const location = useLocation();
   const navigate = useNavigate();
 
-  if (!user) return null;
+  const role = user?.role ?? 'student';
+  const isStaff = ['pharmacist', 'lecturer', 'admin'].includes(role);
+  const isLecturer = ['lecturer', 'admin'].includes(role);
+  const isPharmacistOnly = role === 'pharmacist';
 
-  const isStaff = ['pharmacist', 'lecturer', 'admin'].includes(user.role);
-  const isLecturer = ['lecturer', 'admin'].includes(user.role);
-  const isPharmacistOnly = user.role === 'pharmacist';
-
-  const handleSwitch = async (role: 'student' | 'pharmacist') => {
-    if (user.role === role) return;
+  const handleSwitch = async (nextRole: 'student' | 'pharmacist') => {
+    if (!user || user.role === nextRole) return;
     setSwitching(true);
     try {
-      await switchRole(role);
-      if (role === 'pharmacist') {
+      await switchRole(nextRole);
+      if (nextRole === 'pharmacist') {
         navigate('/cdss/rules');
         toast('Đã chuyển sang chế độ Dược sĩ (CDSS).', 's0');
       } else {
@@ -117,7 +116,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   const studyNav: NavItem[] = [
     { to: '/lookup', label: 'Tra cứu thuốc', icon: 7 },
-    ...(user.role === 'student'
+    ...(role === 'student'
       ? [
           { to: '/progress', label: 'Tiến độ bài tập', icon: 21 },
           { to: '/exercises', label: 'Bài tập thực hành', icon: 7 },
@@ -229,18 +228,18 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             >
               <button
                 type="button"
-                className={`compact ${user.role === 'student' ? 'primary' : ''}`}
-                style={user.role === 'student' ? undefined : { border: 'none', background: 'transparent' }}
-                disabled={switching}
+                className={`compact ${role === 'student' ? 'primary' : ''}`}
+                style={role === 'student' ? undefined : { border: 'none', background: 'transparent' }}
+                disabled={switching || !user}
                 onClick={() => handleSwitch('student')}
               >
                 Bác sĩ
               </button>
               <button
                 type="button"
-                className={`compact ${user.role === 'pharmacist' ? 'primary' : ''}`}
-                style={user.role === 'pharmacist' ? undefined : { border: 'none', background: 'transparent' }}
-                disabled={switching}
+                className={`compact ${role === 'pharmacist' ? 'primary' : ''}`}
+                style={role === 'pharmacist' ? undefined : { border: 'none', background: 'transparent' }}
+                disabled={switching || !user}
                 onClick={() => handleSwitch('pharmacist')}
               >
                 Dược sĩ

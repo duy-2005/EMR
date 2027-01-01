@@ -3,6 +3,28 @@ import { apiRequest, getToken, setToken } from '../lib/api';
 import { UserProfile } from '../types';
 
 const DEVICE_ID_KEY = 'emr_hup_device_id';
+const CACHED_USER_KEY = 'emr_hup_cached_user';
+
+function readCachedUser(): UserProfile | null {
+  try {
+    if (!getToken()) return null;
+    const raw = localStorage.getItem(CACHED_USER_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UserProfile;
+    return parsed && parsed.id && parsed.role ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedUser(user: UserProfile | null): void {
+  try {
+    if (user) localStorage.setItem(CACHED_USER_KEY, JSON.stringify(user));
+    else localStorage.removeItem(CACHED_USER_KEY);
+  } catch {
+    // ignore storage failures
+  }
+}
 
 function getOrCreateDeviceId(): string {
   try {
@@ -23,7 +45,6 @@ function getOrCreateDeviceId(): string {
 interface AuthContextValue {
   user: UserProfile | null;
   loading: boolean;
-  serverMode: 'local' | 'supabase' | null;
   switchRole: (role: 'student' | 'pharmacist') => Promise<UserProfile>;
   loginLecturer: (password: string) => Promise<UserProfile>;
   exitLecturer: () => Promise<UserProfile>;
@@ -33,9 +54,13 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [serverMode, setServerMode] = useState<'local' | 'supabase' | null>(null);
+  const [user, setUserState] = useState<UserProfile | null>(() => readCachedUser());
+  const [loading, setLoading] = useState<boolean>(() => !readCachedUser());
+
+  const setUser = useCallback((next: UserProfile | null) => {
+    writeCachedUser(next);
+    setUserState(next);
+  }, []);
 
   const ensureGuestSession = useCallback(async (role: 'student' | 'pharmacist' = 'student') => {
     const deviceId = getOrCreateDeviceId();
@@ -46,18 +71,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setToken(res.token);
     setUser(res.user);
     return res.user;
-  }, []);
+  }, [setUser]);
 
   useEffect(() => {
     let active = true;
     (async () => {
-      try {
-        const health = await apiRequest<{ mode: 'local' | 'supabase' }>('/api/health');
-        if (active) setServerMode(health.mode);
-      } catch {
-        // ignore if health temporarily unreachable
-      }
-
       if (getToken()) {
         try {
           const res = await apiRequest<{ user: UserProfile }>('/api/auth/me');
@@ -68,6 +86,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return;
         } catch {
           setToken(null);
+          writeCachedUser(null);
         }
       }
 
@@ -89,7 +108,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       active = false;
     };
-  }, []);
+  }, [setUser]);
 
   const switchRole = useCallback(
     async (role: 'student' | 'pharmacist') => {
@@ -104,7 +123,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(res.user);
       return res.user;
     },
-    [ensureGuestSession, user]
+    [ensureGuestSession, setUser, user]
   );
 
   const loginLecturer = useCallback(async (password: string) => {
@@ -115,7 +134,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setToken(res.token);
     setUser(res.user);
     return res.user;
-  }, []);
+  }, [setUser]);
 
   const exitLecturer = useCallback(async () => ensureGuestSession('student'), [ensureGuestSession]);
 
@@ -126,14 +145,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {
       // ignore
     }
-  }, []);
+  }, [setUser]);
 
   return (
     <AuthContext.Provider
       value={{
         user,
         loading,
-        serverMode,
         switchRole,
         loginLecturer,
         exitLecturer,

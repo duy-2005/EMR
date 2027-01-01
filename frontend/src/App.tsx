@@ -35,11 +35,15 @@ const RoleGuard: React.FC<{
 const AppRoutes: React.FC = () => {
   const { user, loading } = useAuth();
 
-  if (loading) {
+  if (loading && !user) {
     return (
-      <div style={{ padding: 40, textAlign: 'center' }}>
-        Đang khởi tạo EMR-HUP...
-      </div>
+      <AppShell>
+        <div className="card pad stack">
+          <div className="skeleton-bar" style={{ width: '38%', height: 22 }} />
+          <div className="skeleton-bar" style={{ width: '72%', height: 14 }} />
+          <div className="skeleton-bar" style={{ width: '54%', height: 14 }} />
+        </div>
+      </AppShell>
     );
   }
 
