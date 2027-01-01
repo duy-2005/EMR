@@ -13,14 +13,15 @@ interface NavItem {
 
 const PAGE_TITLES: Record<string, string> = {
   '/': 'Bệnh án bệnh nhân',
+  '/overview': 'Tổng quan ca bệnh',
   '/patients': 'Danh sách bệnh nhân',
-  '/profile': 'Hồ sơ bệnh án',
-  '/treatment': 'Kê đơn & điều trị',
+  '/profile': 'Hồ sơ & Diễn biến',
+  '/treatment': 'Kê đơn & Điều trị',
   '/lis': 'Xét nghiệm · LIS',
-  '/pacs': 'Hình ảnh - PACS',
+  '/pacs': 'Hình ảnh · PACS',
   '/inventory': 'Kho thuốc',
   '/lookup': 'Tra cứu thuốc',
-  '/exercises': 'Bài tập thực hành',
+  '/exercises': 'Bài tập & Nộp bài',
   '/progress': 'Tiến độ bài tập',
   '/cdss/rules': 'Quy tắc CDSS',
   '/cdss/logs': 'Lịch sử cảnh báo',
@@ -29,9 +30,11 @@ const PAGE_TITLES: Record<string, string> = {
   '/help': 'Hướng dẫn',
 };
 
+const STUDENT_CASE_PATHS = ['/overview', '/profile', '/lis', '/pacs', '/treatment', '/exercises'];
+
 export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, switchRole, loginLecturer, exitLecturer } = useAuth();
-  const { patientsList, setPatientCode, pickerOpen, setPickerOpen, toast } = useApp();
+  const { patientCode, patientsList, setPatientCode, pickerOpen, setPickerOpen, toast } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState('');
   const [lecturerModalOpen, setLecturerModalOpen] = useState(false);
@@ -43,9 +46,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const navigate = useNavigate();
 
   const role = user?.role ?? 'student';
+  const isStudentMode = role === 'student';
   const isStaff = ['pharmacist', 'lecturer', 'admin'].includes(role);
   const isLecturer = ['lecturer', 'admin'].includes(role);
   const isPharmacistOnly = role === 'pharmacist';
+  const isOnStudentCase = STUDENT_CASE_PATHS.includes(location.pathname);
 
   const handleSwitch = async (nextRole: 'student' | 'pharmacist') => {
     if (!user || user.role === nextRole) return;
@@ -104,6 +109,12 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         { to: '/patients', label: 'Danh sách bệnh nhân', icon: 1 },
         { to: '/inventory', label: 'Kho thuốc', icon: 3 },
       ]
+    : isStudentMode
+    ? [
+        { to: '/', label: 'Danh sách bệnh nhân', icon: 1 },
+        { to: '/progress', label: 'Tiến độ bài tập', icon: 21 },
+        { to: '/overview', label: `Ca đang mở (${patientCode})`, icon: 0 },
+      ]
     : [
         { to: '/', label: 'Bệnh án bệnh nhân', icon: 0 },
         { to: '/patients', label: 'Danh sách bệnh nhân', icon: 1 },
@@ -114,27 +125,30 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         { to: '/inventory', label: 'Kho thuốc', icon: 3 },
       ];
 
-  const studyNav: NavItem[] = [
-    { to: '/lookup', label: 'Tra cứu thuốc', icon: 7 },
-    ...(role === 'student'
-      ? [
-          { to: '/progress', label: 'Tiến độ bài tập', icon: 21 },
-          { to: '/exercises', label: 'Bài tập thực hành', icon: 7 },
-        ]
-      : []),
-    ...(isLecturer
-      ? [
-          { to: '/exercises', label: 'Ngân hàng đề & Đáp án', icon: 7 },
-          { to: '/instructor/patients', label: 'Quản lý bệnh án', icon: 2 },
-          { to: '/instructor', label: 'Chấm bài & Thống kê', icon: 8 },
-          { to: '/cdss/rules', label: 'Quy tắc CDSS', icon: 6 },
-          { to: '/cdss/logs', label: 'Lịch sử cảnh báo', icon: 8 },
-        ]
-      : []),
-    { to: '/help', label: 'Hướng dẫn', icon: 9 },
-  ];
+  const studyNav: NavItem[] = isStudentMode
+    ? [
+        { to: '/inventory', label: 'Kho thuốc', icon: 3 },
+        { to: '/lookup', label: 'Tra cứu thuốc', icon: 7 },
+        { to: '/help', label: 'Hướng dẫn', icon: 9 },
+      ]
+    : [
+        { to: '/lookup', label: 'Tra cứu thuốc', icon: 7 },
+        ...(isLecturer
+          ? [
+              { to: '/exercises', label: 'Ngân hàng đề & Đáp án', icon: 7 },
+              { to: '/instructor/patients', label: 'Quản lý bệnh án', icon: 2 },
+              { to: '/instructor', label: 'Chấm bài & Thống kê', icon: 8 },
+              { to: '/cdss/rules', label: 'Quy tắc CDSS', icon: 6 },
+              { to: '/cdss/logs', label: 'Lịch sử cảnh báo', icon: 8 },
+            ]
+          : []),
+        { to: '/help', label: 'Hướng dẫn', icon: 9 },
+      ];
 
-  const pageTitle = PAGE_TITLES[location.pathname] || 'EMR-HUP';
+  const pageTitle =
+    isStudentMode && location.pathname === '/'
+      ? 'Danh sách bệnh nhân'
+      : PAGE_TITLES[location.pathname] || 'EMR-HUP';
 
   const filteredPatients = patientsList.filter((p) => {
     const q = pickerQuery.trim().toLowerCase();
@@ -158,20 +172,28 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </div>
 
         <div className="cap">{isPharmacistOnly ? 'Dược lâm sàng & CDSS' : 'Bệnh án điện tử mô phỏng'}</div>
-        {clinicalNav.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.to === '/'}
-            className={({ isActive }) => `nav ${isActive ? 'on' : ''}`}
-            onClick={() => setSidebarOpen(false)}
-          >
-            <Icon id={item.icon} />
-            <span>{item.label}</span>
-          </NavLink>
-        ))}
+        {clinicalNav.map((item) => {
+          const forceActive =
+            isStudentMode &&
+            ((item.to === '/' && location.pathname === '/patients') ||
+              (item.to === '/overview' && isOnStudentCase));
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === '/'}
+              className={({ isActive }) => `nav ${isActive || forceActive ? 'on' : ''}`}
+              onClick={() => setSidebarOpen(false)}
+            >
+              <Icon id={item.icon} />
+              <span>{item.label}</span>
+            </NavLink>
+          );
+        })}
 
-        <div className="cap">{isStaff && !isPharmacistOnly ? 'Giảng dạy & Học tập' : 'Học tập'}</div>
+        <div className="cap">
+          {isStudentMode ? 'Tra cứu & Hỗ trợ' : isStaff && !isPharmacistOnly ? 'Giảng dạy & Học tập' : 'Học tập'}
+        </div>
         {studyNav.map((item) => (
           <NavLink
             key={item.to}
@@ -341,7 +363,11 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               className="pick"
               onClick={() => {
                 setPatientCode(p.code);
-                if (location.pathname === '/patients') navigate('/');
+                if (isStudentMode && (location.pathname === '/' || location.pathname === '/patients')) {
+                  navigate('/overview');
+                } else if (!isStudentMode && location.pathname === '/patients') {
+                  navigate('/');
+                }
               }}
             >
               <span>

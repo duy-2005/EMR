@@ -555,10 +555,78 @@ table.emr-table tbody tr:hover td {
 
 .tiny4 {
   position: absolute;
-  width: 34%;
-  height: 46px;
-  right: 8px;
-  top: 40px;
+  width: 32%;
+  height: 38px;
+  right: 10px;
+  top: 12px;
+}
+
+/* Single-patient horizontal tab bar (student mode) */
+.patient-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.patient-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 13px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+  flex: none;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.patient-tab:hover {
+  background: var(--g-soft);
+  color: var(--g-dark);
+}
+
+.patient-tab.on {
+  background: var(--g);
+  color: white;
+}
+
+.patient-tab .tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #e5f6ee;
+  color: var(--g-dark);
+}
+
+.patient-tab.on .tab-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: white;
+}
+
+.patient-tab .tab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #16a34a;
+}
+
+.patient-tab.on .tab-dot {
+  background: #9ef0c0;
 }
 
 .plot4 {

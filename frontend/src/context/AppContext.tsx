@@ -63,9 +63,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     timerRef.current = window.setTimeout(() => setToastState(null), 6000);
   }, []);
 
+  const userId = user?.id ?? null;
+  const userRole = user?.role ?? null;
+
   const refreshPatient = useCallback(
     async (code?: string) => {
-      if (!user) return;
+      if (!userId) return;
       const target = code || patientCode;
       setPatientLoading(true);
       try {
@@ -80,7 +83,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setPatientLoading(false);
       }
     },
-    [patientCode, toast, user]
+    [patientCode, toast, userId]
   );
 
   const setPatientCode = useCallback(
@@ -92,17 +95,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const refreshPatientsList = useCallback(async () => {
-    if (!user) return;
+    if (!userId) return;
     try {
       const res = await apiRequest<{ items: PatientListItem[] }>('/api/patients');
       setPatientsList(res.items);
     } catch {
       // ignore
     }
-  }, [user]);
+  }, [userId]);
 
   useEffect(() => {
-    if (!user) {
+    if (!userId) {
       setPatientState(null);
       setPatientsList([]);
       setPharmacyMeta(null);
@@ -112,12 +115,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     apiRequest<PharmacyMeta>('/api/pharmacy/meta')
       .then(setPharmacyMeta)
       .catch(() => {});
-  }, [refreshPatientsList, user]);
+  }, [refreshPatientsList, userId, userRole]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
     refreshPatient(patientCode);
-  }, [patientCode, refreshPatient, user]);
+  }, [patientCode, refreshPatient, userId, userRole]);
 
   const startPracticeAt = useCallback(
     async (frameIndex: number) => {

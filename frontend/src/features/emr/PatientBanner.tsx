@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import { Icon } from '../../components/Icons';
 import { ModalDialog } from '../../components/ModalDialog';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../lib/api';
 import { formatDate } from '../../lib/constants';
 
 export const PatientBanner: React.FC<{ title?: string }> = ({ title }) => {
+  const { user } = useAuth();
   const {
     patientState,
     setPickerOpen,
@@ -20,6 +22,7 @@ export const PatientBanner: React.FC<{ title?: string }> = ({ title }) => {
 
   if (!patientState) return null;
 
+  const isStudentMode = (user?.role ?? 'student') === 'student';
   const { patient, effective, visibleFrames } = patientState;
   const latestFrame = visibleFrames[visibleFrames.length - 1];
   const [mainDx, ...otherDx] = effective.dx.split('|');
@@ -44,6 +47,11 @@ export const PatientBanner: React.FC<{ title?: string }> = ({ title }) => {
       <div className="between wrap">
         <h1>{title || 'Bệnh án bệnh nhân'}</h1>
         <div className="row wrap">
+          {isStudentMode && (
+            <button type="button" onClick={() => navigate('/')}>
+              ← Danh sách
+            </button>
+          )}
           <button type="button" onClick={() => setPickerOpen(true)}>
             <Icon id={1} size={17} />
             Đổi bệnh nhân
@@ -154,6 +162,37 @@ export const PatientBanner: React.FC<{ title?: string }> = ({ title }) => {
           </div>
         </div>
       </section>
+
+      {isStudentMode && (
+        <nav className="patient-tabs" aria-label="Các mục của ca bệnh">
+          <NavLink to="/overview" className={({ isActive }) => `patient-tab ${isActive ? 'on' : ''}`}>
+            <Icon id={0} size={15} />
+            <span>Tổng quan</span>
+          </NavLink>
+          <NavLink to="/profile" className={({ isActive }) => `patient-tab ${isActive ? 'on' : ''}`}>
+            <Icon id={2} size={15} />
+            <span>Hồ sơ &amp; Diễn biến</span>
+          </NavLink>
+          <NavLink to="/lis" className={({ isActive }) => `patient-tab ${isActive ? 'on' : ''}`}>
+            <Icon id={4} size={15} />
+            <span>Xét nghiệm · LIS</span>
+          </NavLink>
+          <NavLink to="/pacs" className={({ isActive }) => `patient-tab ${isActive ? 'on' : ''}`}>
+            <Icon id={5} size={15} />
+            <span>Hình ảnh · PACS</span>
+            {patient.hasPacs && <span className="tab-dot" title="Có hình ảnh PACS" />}
+          </NavLink>
+          <NavLink to="/treatment" className={({ isActive }) => `patient-tab ${isActive ? 'on' : ''}`}>
+            <Icon id={3} size={15} />
+            <span>Kê đơn &amp; Điều trị</span>
+            <span className="tab-count">{effective.meds.length}</span>
+          </NavLink>
+          <NavLink to="/exercises" className={({ isActive }) => `patient-tab ${isActive ? 'on' : ''}`}>
+            <Icon id={7} size={15} />
+            <span>Bài tập &amp; Nộp bài</span>
+          </NavLink>
+        </nav>
+      )}
 
       <ModalDialog
         open={milestoneOpen}
