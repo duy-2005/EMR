@@ -29,9 +29,9 @@ export const submitSchema = z.object({
 });
 
 export function createExercisesService(repo: EmrRepository) {
-  function canSeeHint(user: UserProfile, status: SubmissionStatus | 'not_started') {
-    if (['lecturer', 'admin'].includes(user.role)) return true;
-    return status === 'submitted' || status === 'graded';
+  // Strictly restrict answer/self-assessment hints to lecturer & admin ONLY
+  function canSeeHint(user: UserProfile) {
+    return ['lecturer', 'admin'].includes(user.role);
   }
 
   return {
@@ -91,8 +91,7 @@ export function createExercisesService(repo: EmrRepository) {
         throw new AppError(404, `Không tìm thấy bài tập cho ca ${patientCode}.`);
       }
       const submission = await repo.getSubmission(user.id, exercise.id);
-      const status: SubmissionStatus | 'not_started' = submission?.status ?? 'not_started';
-      const hintVisible = canSeeHint(user, status);
+      const hintVisible = canSeeHint(user);
 
       return {
         exercise: {
@@ -251,7 +250,7 @@ export function createExercisesService(repo: EmrRepository) {
 
       return {
         submission,
-        selfAssessmentHint: exercise.selfAssessmentHint,
+        selfAssessmentHint: canSeeHint(user) ? exercise.selfAssessmentHint : null,
       };
     },
   };

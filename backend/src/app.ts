@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import { env } from './config/env';
 import { createAuthMiddleware } from './middleware/auth';
 import { errorHandler } from './middleware/error-handler';
+import { createRateLimiter } from './middleware/rate-limit';
 import { createAuthRouter } from './modules/auth/routes';
 import { createCdssRouter } from './modules/cdss/routes';
 import { createExercisesRouter } from './modules/exercises/routes';
@@ -17,12 +18,17 @@ export function createApp(repo: EmrRepository): Express {
   const app = express();
   const requireAuth = createAuthMiddleware(repo);
 
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
   app.use(helmet());
   app.use(
     cors({
       origin: (origin, callback) => {
         if (!origin) return callback(null, true);
-        if (env.corsOrigins.includes('*') || env.corsOrigins.includes(origin)) {
+        if (env.nodeEnv !== 'production' && env.corsOrigins.includes('*')) {
+          return callback(null, true);
+        }
+        if (env.corsOrigins.includes(origin)) {
           return callback(null, true);
         }
         return callback(new Error(`CORS origin not allowed: ${origin}`));
@@ -31,6 +37,24 @@ export function createApp(repo: EmrRepository): Express {
     })
   );
   app.use(express.json({ limit: '10mb' }));
+
+  // Prevent browser/proxy caching on authenticated & sensitive API responses
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+
+  if (env.nodeEnv === 'production') {
+    app.use(
+      '/api',
+      createRateLimiter({
+        windowMs: 15 * 60 * 1000,
+        max: 400,
+        keyPrefix: 'global',
+        message: 'Quá nhiều yêu cầu từ địa chỉ IP này',
+      })
+    );
+  }
 
   app.get('/api/health', (_req, res) => {
     res.json({

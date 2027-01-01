@@ -167,6 +167,8 @@ export type CdssCondition = [number, string, string | number, string | number];
 
 export interface CdssRule {
   id: string;
+  seedKey?: string | null;
+  createdBy?: string | null;
   drug: string;
   mode: number;
   level: number;

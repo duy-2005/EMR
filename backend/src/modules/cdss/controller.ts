@@ -29,7 +29,7 @@ export function createCdssController(service: ReturnType<typeof createCdssServic
   const updateRule: RequestHandler = async (req, res, next) => {
     try {
       const body = rulePatchSchema.parse(req.body);
-      res.json(await service.updateRule(req.params.id, body));
+      res.json(await service.updateRule(req.user!, req.params.id, body));
     } catch (err) {
       next(err);
     }
@@ -37,7 +37,7 @@ export function createCdssController(service: ReturnType<typeof createCdssServic
 
   const toggleRule: RequestHandler = async (req, res, next) => {
     try {
-      res.json(await service.toggleRule(req.params.id));
+      res.json(await service.toggleRule(req.user!, req.params.id));
     } catch (err) {
       next(err);
     }
@@ -45,7 +45,7 @@ export function createCdssController(service: ReturnType<typeof createCdssServic
 
   const deleteRule: RequestHandler = async (req, res, next) => {
     try {
-      res.json(await service.deleteRule(req.params.id));
+      res.json(await service.deleteRule(req.user!, req.params.id));
     } catch (err) {
       next(err);
     }

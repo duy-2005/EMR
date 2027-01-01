@@ -97,7 +97,11 @@ export function createPracticeService(repo: EmrRepository) {
       if (resetAll) {
         const ex = await repo.getExerciseByPatientCode(patient.code);
         if (ex) {
-          await repo.deleteSubmission(user.id, ex.id);
+          const existing = await repo.getSubmission(user.id, ex.id);
+          // Do not allow students to wipe a submission that has already been graded
+          if (existing && existing.status !== 'graded') {
+            await repo.deleteSubmission(user.id, ex.id);
+          }
         }
       }
       return buildEffectivePatientState(patient, null);

@@ -28,6 +28,22 @@ if (rawDataMode === 'local') {
   effectiveMode = 'local';
 }
 
+const jwtSecret =
+  (process.env.JWT_SECRET || process.env.LOCAL_JWT_SECRET || '').trim() ||
+  'dev-emr-hup-secret-change-me';
+const lecturerPassword = (process.env.LECTURER_PASSWORD || '').trim() || 'HUP@2026';
+
+if (rawNodeEnv === 'production') {
+  if (!process.env.JWT_SECRET || jwtSecret.length < 24 || jwtSecret.includes('dev-emr-hup')) {
+    throw new Error('Production yêu cầu JWT_SECRET mạnh (tối thiểu 24 ký tự).');
+  }
+  if (!process.env.LECTURER_PASSWORD || lecturerPassword === 'HUP@2026' || lecturerPassword.length < 8) {
+    throw new Error(
+      'Production yêu cầu đặt LECTURER_PASSWORD riêng (tối thiểu 8 ký tự, khác mặc định HUP@2026).'
+    );
+  }
+}
+
 export const env = {
   port: Number(process.env.PORT || 4000),
   nodeEnv: rawNodeEnv,
@@ -39,11 +55,8 @@ export const env = {
   supabaseUrl,
   supabaseAnonKey: supabaseAnonKey || supabaseServiceRoleKey,
   supabaseServiceRoleKey,
-  jwtSecret:
-    process.env.JWT_SECRET ||
-    process.env.LOCAL_JWT_SECRET ||
-    'dev-emr-hup-secret-change-me',
-  localJwtSecret: process.env.LOCAL_JWT_SECRET || 'dev-emr-hup-secret-change-me',
-  lecturerPassword: process.env.LECTURER_PASSWORD || 'HUP@2026',
+  jwtSecret,
+  localJwtSecret: jwtSecret,
+  lecturerPassword,
   allowRoleSelectionOnRegister: rawNodeEnv !== 'production' || process.env.ALLOW_ROLE_SELECTION === 'true',
 };

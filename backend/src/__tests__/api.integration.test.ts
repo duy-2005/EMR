@@ -143,7 +143,7 @@ describe('EMR-HUP API integration', () => {
       .set('Authorization', `Bearer ${studentToken}`);
     expect(exDraft.body.exercise.hintLocked).toBe(true);
 
-    // 10. Submit -> hint unlocked!
+    // 10. Submit -> answer hint STILL locked for students!
     const submitted = await request(app)
       .post('/api/exercises/BA-26001/submit')
       .set('Authorization', `Bearer ${studentToken}`)
@@ -152,20 +152,33 @@ describe('EMR-HUP API integration', () => {
         refs: 'DailyMed Warfarin\nTài liệu CDSS HUP',
       });
     expect(submitted.status).toBe(200);
-    expect(submitted.body.selfAssessmentHint).toBeTruthy();
+    expect(submitted.body.selfAssessmentHint).toBeNull();
     expect(submitted.body.submission.snapshot.submittedAt).toBeTruthy();
     expect(submitted.body.submission.snapshot.lastEditedAt).toBeTruthy();
     expect(submitted.body.submission.snapshot.practiceActions.length).toBeGreaterThanOrEqual(1);
     expect(submitted.body.submission.snapshot.cdssEvents.length).toBeGreaterThanOrEqual(1);
     const submissionId = submitted.body.submission.id;
 
-    // 11. Login as lecturer and grade submission
+    // Double check GET /api/exercises/BA-26001 still hides hint from student after submit
+    const exAfterStudent = await request(app)
+      .get('/api/exercises/BA-26001')
+      .set('Authorization', `Bearer ${studentToken}`);
+    expect(exAfterStudent.body.exercise.hintLocked).toBe(true);
+    expect(exAfterStudent.body.exercise.selfAssessmentHint).toBeNull();
+
+    // 11. Login as lecturer -> lecturer CAN see answer hint and grade submission
     const lecLogin = await request(app).post('/api/auth/login').send({
       email: 'lecturer@hup.edu.vn',
       password: 'Password123!',
     });
     expect(lecLogin.status).toBe(200);
     const lecToken = lecLogin.body.token;
+
+    const exLecturer = await request(app)
+      .get('/api/exercises/BA-26001')
+      .set('Authorization', `Bearer ${lecToken}`);
+    expect(exLecturer.body.exercise.hintLocked).toBe(false);
+    expect(exLecturer.body.exercise.selfAssessmentHint).toBeTruthy();
 
     const gradeRes = await request(app)
       .patch(`/api/instructor/submissions/${submissionId}/grade`)
@@ -207,11 +220,18 @@ describe('EMR-HUP API integration', () => {
       });
     expect(ruleCreated.status).toBe(201);
 
-    const logsRes = await request(app)
+    // Pharmacist cannot see other students' CDSS logs; Lecturer sees all logs
+    const phLogsRes = await request(app)
       .get('/api/cdss/logs')
       .set('Authorization', `Bearer ${phToken}`);
-    expect(logsRes.status).toBe(200);
-    expect(logsRes.body.total).toBeGreaterThanOrEqual(1);
+    expect(phLogsRes.status).toBe(200);
+    expect(phLogsRes.body.total).toBe(0);
+
+    const lecLogsRes = await request(app)
+      .get('/api/cdss/logs')
+      .set('Authorization', `Bearer ${lecToken}`);
+    expect(lecLogsRes.status).toBe(200);
+    expect(lecLogsRes.body.total).toBeGreaterThanOrEqual(1);
 
     // 13. Student cannot create patient case (403)
     const studentCreatePatient = await request(app)
@@ -333,7 +353,17 @@ describe('EMR-HUP API integration', () => {
       });
     expect(phPatientForbidden.status).toBe(403);
 
-    // 4. Lecturer login via single password
+    // Guest pharmacist CANNOT toggle or delete standard seeded CDSS rules
+    const toggleStd = await request(app)
+      .patch('/api/cdss/rules/local-rule-1/toggle')
+      .set('Authorization', `Bearer ${phToken}`);
+    expect(toggleStd.status).toBe(403);
+    const deleteStd = await request(app)
+      .delete('/api/cdss/rules/local-rule-1')
+      .set('Authorization', `Bearer ${phToken}`);
+    expect(deleteStd.status).toBe(403);
+
+    // 4. Lecturer login via single password (wrong password works until rate limit of 5)
     const badLec = await request(app)
       .post('/api/auth/lecturer-login')
       .send({ password: 'wrong-password' });
@@ -344,6 +374,15 @@ describe('EMR-HUP API integration', () => {
       .send({ password: process.env.LECTURER_PASSWORD || 'HUP@2026' });
     expect(okLec.status).toBe(200);
     expect(okLec.body.user.role).toBe('lecturer');
+
+    // Rate limit brute-force protection: remaining attempts quickly trigger 429
+    for (let i = 0; i < 3; i++) {
+      await request(app).post('/api/auth/lecturer-login').send({ password: 'wrong' });
+    }
+    const rateLimited = await request(app)
+      .post('/api/auth/lecturer-login')
+      .send({ password: 'wrong' });
+    expect(rateLimited.status).toBe(429);
 
     const lecStats = await request(app)
       .get('/api/instructor/stats')

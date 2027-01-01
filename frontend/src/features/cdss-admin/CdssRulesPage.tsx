@@ -3,12 +3,15 @@ import { DataTable } from '../../components/DataTable';
 import { Icon } from '../../components/Icons';
 import { ModalDialog } from '../../components/ModalDialog';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
 import { apiRequest } from '../../lib/api';
 import { LEVELS, MODES, RULE_TYPES, TESTS, UNITS } from '../../lib/constants';
 import { CdssCondition, CdssRule } from '../../types';
 
 export const CdssRulesPage: React.FC = () => {
+  const { user } = useAuth();
   const { pharmacyMeta, toast } = useApp();
+  const isLecturer = user?.role === 'lecturer' || user?.role === 'admin';
   const [rules, setRules] = useState<CdssRule[]>([]);
   const [q, setQ] = useState('');
 
@@ -158,53 +161,67 @@ export const CdssRulesPage: React.FC = () => {
           headers={['Cấu hình', 'Xử lý', 'Trạng thái', 'Thao tác']}
           minWidth={780}
         >
-          {rules.map((r) => (
-            <tr key={r.id}>
-              <td>
-                <b>{r.description || r.drug}</b>
-                <small>{r.note}</small>
-              </td>
-              <td>
-                <span className={`pill s${r.level}`}>
-                  {MODES[r.mode]} · {LEVELS[r.level]}
-                </span>
-              </td>
-              <td>
-                <button
-                  type="button"
-                  className="compact"
-                  onClick={() => toggleRule(r.id)}
-                >
-                  {r.isEnabled ? 'Đang bật' : 'Đã tắt'}
-                </button>
-              </td>
-              <td>
-                <div className="row wrap" style={{ gap: 4 }}>
-                  <button
-                    type="button"
-                    className="link"
-                    onClick={() => openEditor(r, false)}
-                  >
-                    Sửa
-                  </button>
-                  <button
-                    type="button"
-                    className="link"
-                    onClick={() => openEditor(r, true)}
-                  >
-                    Sao chép
-                  </button>
-                  <button
-                    type="button"
-                    className="link danger"
-                    onClick={() => deleteRule(r.id)}
-                  >
-                    Xóa
-                  </button>
-                </div>
-              </td>
-            </tr>
-          ))}
+          {rules.map((r) => {
+            const canModify = isLecturer || (!r.seedKey && r.createdBy === user?.id);
+            return (
+              <tr key={r.id}>
+                <td>
+                  <div className="row wrap" style={{ gap: 6 }}>
+                    <b>{r.description || r.drug}</b>
+                    {r.seedKey && <span className="pill s0">Quy tắc chuẩn</span>}
+                  </div>
+                  <small>{r.note}</small>
+                </td>
+                <td>
+                  <span className={`pill s${r.level}`}>
+                    {MODES[r.mode]} · {LEVELS[r.level]}
+                  </span>
+                </td>
+                <td>
+                  {canModify ? (
+                    <button
+                      type="button"
+                      className="compact"
+                      onClick={() => toggleRule(r.id)}
+                    >
+                      {r.isEnabled ? 'Đang bật' : 'Đã tắt'}
+                    </button>
+                  ) : (
+                    <span className="pill">{r.isEnabled ? 'Đang bật (Khóa)' : 'Đã tắt'}</span>
+                  )}
+                </td>
+                <td>
+                  <div className="row wrap" style={{ gap: 4 }}>
+                    {canModify && (
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => openEditor(r, false)}
+                      >
+                        Sửa
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => openEditor(r, true)}
+                    >
+                      Sao chép
+                    </button>
+                    {canModify && (
+                      <button
+                        type="button"
+                        className="link danger"
+                        onClick={() => deleteRule(r.id)}
+                      >
+                        Xóa
+                      </button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
         </DataTable>
       </section>
 

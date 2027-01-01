@@ -143,7 +143,7 @@ export const ExerciseDetailPage: React.FC = () => {
       );
       setPrintSnapshot(res.submission.snapshot);
       setDirty(false);
-      toast('Đã nộp bài thành công! Gợi ý tự đánh giá đã được mở khóa.');
+      toast('Đã nộp bài thành công! Giảng viên sẽ xem và chấm bài của bạn.');
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Không thể nộp bài.', 's2');
     } finally {
@@ -385,18 +385,14 @@ export const ExerciseDetailPage: React.FC = () => {
                   ? 'Đã sửa nội dung. Bấm “Nộp bài làm” để cập nhật bản nộp và bản in PDF.'
                   : submission?.submittedAt
                   ? `Đã nộp lúc ${new Date(submission.submittedAt).toLocaleString('vi-VN')} · Có thể chọn “In / Lưu PDF”.`
-                  : 'Điền hai mục có dấu * rồi bấm Nộp bài làm để mở khóa gợi ý tự đánh giá.'}
+                  : 'Điền hai mục có dấu * rồi bấm Nộp bài làm để gửi bài cho giảng viên.'}
               </small>
             </form>
           )}
 
-          {exercise.hintLocked ? (
-            <div className="note" style={{ background: '#f5f7f6', color: '#50646a' }}>
-              🔒 <b>Gợi ý tự đánh giá</b> sẽ tự động mở khóa sau khi bạn nộp bài làm.
-            </div>
-          ) : (
+          {isLecturer && (
             <div className="alert" style={{ margin: 0 }}>
-              <b>{isLecturer ? 'Đáp án / Gợi ý chấm điểm' : 'Gợi ý tự đánh giá theo hồ sơ ban đầu'}</b>
+              <b>Đáp án / Gợi ý chấm điểm</b>
               <p style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>
                 {exercise.selfAssessmentHint || 'Chưa nhập đáp án gợi ý cho ca này.'}
               </p>

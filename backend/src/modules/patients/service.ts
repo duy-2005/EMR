@@ -86,7 +86,18 @@ export const createPatientSchema = z.object({
   defaultVital: z.array(z.number().min(0)).length(5).optional(),
   hasPacs: z.boolean().optional().default(false),
   pacsFinding: z.string().max(500).nullable().optional(),
-  pacsImageUrl: z.string().max(8_000_000).nullable().optional(),
+  pacsImageUrl: z
+    .string()
+    .max(8_000_000)
+    .refine(
+      (val) =>
+        val === '' ||
+        /^https?:\/\//i.test(val) ||
+        /^data:image\/(png|jpeg|webp);base64,/i.test(val),
+      'Đường dẫn ảnh PACS không hợp lệ'
+    )
+    .nullable()
+    .optional(),
   frames: z.array(clinicalFrameSchema).max(20).optional(),
   exercise: exerciseInputSchema.optional(),
 });

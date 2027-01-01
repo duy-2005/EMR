@@ -129,25 +129,40 @@ export function createCdssService(repo: EmrRepository) {
       return { ...created, description: describeRule(created) };
     },
 
-    async updateRule(id: string, patch: z.infer<typeof rulePatchSchema>) {
+    async updateRule(user: UserProfile, id: string, patch: z.infer<typeof rulePatchSchema>) {
       const rules = await repo.getCdssRules();
       const existing = rules.find((r) => r.id === id);
       if (!existing) throw new AppError(404, 'Không tìm thấy quy tắc CDSS.');
+      const isLecturer = ['lecturer', 'admin'].includes(user.role);
+      if (!isLecturer && (existing.seedKey || existing.createdBy !== user.id)) {
+        throw new AppError(403, 'Chỉ Giảng viên mới được sửa quy tắc chuẩn hoặc quy tắc của người khác.');
+      }
       validateConditions(patch.drug ?? existing.drug, patch.conditions ?? existing.conditions);
       const updated = await repo.updateCdssRule(id, patch);
       if (!updated) throw new AppError(404, 'Không tìm thấy quy tắc CDSS.');
       return { ...updated, description: describeRule(updated) };
     },
 
-    async toggleRule(id: string) {
+    async toggleRule(user: UserProfile, id: string) {
       const rules = await repo.getCdssRules();
       const existing = rules.find((r) => r.id === id);
       if (!existing) throw new AppError(404, 'Không tìm thấy quy tắc CDSS.');
+      const isLecturer = ['lecturer', 'admin'].includes(user.role);
+      if (!isLecturer && (existing.seedKey || existing.createdBy !== user.id)) {
+        throw new AppError(403, 'Chỉ Giảng viên mới được tắt/bật quy tắc chuẩn của hệ thống.');
+      }
       const updated = await repo.updateCdssRule(id, { isEnabled: !existing.isEnabled });
       return { ...updated!, description: describeRule(updated!) };
     },
 
-    async deleteRule(id: string) {
+    async deleteRule(user: UserProfile, id: string) {
+      const rules = await repo.getCdssRules();
+      const existing = rules.find((r) => r.id === id);
+      if (!existing) throw new AppError(404, 'Không tìm thấy quy tắc CDSS.');
+      const isLecturer = ['lecturer', 'admin'].includes(user.role);
+      if (!isLecturer && (existing.seedKey || existing.createdBy !== user.id)) {
+        throw new AppError(403, 'Chỉ Giảng viên mới được xóa quy tắc chuẩn hoặc quy tắc của người khác.');
+      }
       const ok = await repo.deleteCdssRule(id);
       if (!ok) throw new AppError(404, 'Không tìm thấy quy tắc CDSS.');
       return { ok: true };
@@ -289,7 +304,8 @@ export function createCdssService(repo: EmrRepository) {
     },
 
     async listLogs(user: UserProfile, filter: { q?: string; mode?: string }) {
-      const canSeeAll = ['pharmacist', 'lecturer', 'admin'].includes(user.role);
+      // Only lecturer/admin can view all students' CDSS logs; student & guest pharmacist see only their own
+      const canSeeAll = ['lecturer', 'admin'].includes(user.role);
       const rawLogs = await repo.getCdssLogs(canSeeAll ? undefined : { userId: user.id });
       const modeFilter = filter.mode !== undefined && filter.mode !== '' ? Number(filter.mode) : null;
 
