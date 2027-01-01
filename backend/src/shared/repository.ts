@@ -95,6 +95,7 @@ export interface EmrRepository {
   deleteCdssRule(id: string): Promise<boolean>;
   appendCdssLogs(entries: Array<Omit<CdssLogItem, 'id' | 'createdAt'>>): Promise<CdssLogItem[]>;
   getCdssLogs(filter?: { userId?: string }): Promise<CdssLogItem[]>;
+  clearCdssLogs(): Promise<number>;
 
   // Exercises & Submissions
   getExercises(): Promise<ExerciseItem[]>;
@@ -116,6 +117,12 @@ export interface EmrRepository {
     submittedAt?: string | null;
   }): Promise<ExerciseSubmission>;
   deleteSubmission(userId: string, exerciseId: string): Promise<void>;
+  deleteSubmissionById(id: string): Promise<boolean>;
+  deleteSubmissionsBulk(filter: {
+    scope: 'graded' | 'draft' | 'all';
+    className?: string;
+    patientCode?: string;
+  }): Promise<number>;
   gradeSubmission(
     id: string,
     input: { score: number; lecturerFeedback: string; gradedBy: string }

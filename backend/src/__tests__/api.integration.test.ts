@@ -175,6 +175,19 @@ describe('EMR-HUP API integration', () => {
     expect(gradeRes.body.submission.status).toBe('graded');
     expect(gradeRes.body.submission.score).toBe(9.5);
 
+    // Lecturer can export grades CSV and clear graded submissions
+    const csvRes = await request(app)
+      .get('/api/instructor/submissions/export.csv')
+      .set('Authorization', `Bearer ${lecToken}`);
+    expect(csvRes.status).toBe(200);
+    expect(csvRes.text).toContain('Phạm Minh Tâm');
+
+    const bulkDel = await request(app)
+      .delete('/api/instructor/submissions?scope=graded')
+      .set('Authorization', `Bearer ${lecToken}`);
+    expect(bulkDel.status).toBe(200);
+    expect(bulkDel.body.deletedCount).toBe(1);
+
     // 12. Pharmacist can create & toggle CDSS rule and see logs
     const phLogin = await request(app).post('/api/auth/login').send({
       email: 'pharmacist@hup.edu.vn',

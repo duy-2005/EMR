@@ -3,12 +3,15 @@ import { DataTable } from '../../components/DataTable';
 import { Icon } from '../../components/Icons';
 import { ModalDialog } from '../../components/ModalDialog';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
 import { apiRequest, downloadCsv } from '../../lib/api';
 import { LEVELS, MODES } from '../../lib/constants';
 import { CdssLogItem } from '../../types';
 
 export const CdssLogsPage: React.FC = () => {
+  const { user } = useAuth();
   const { toast } = useApp();
+  const isLecturer = user?.role === 'lecturer' || user?.role === 'admin';
   const [q, setQ] = useState('');
   const [mode, setMode] = useState('');
   const [items, setItems] = useState<CdssLogItem[]>([]);
@@ -55,13 +58,39 @@ export const CdssLogsPage: React.FC = () => {
     }
   };
 
+  const handleClearLogs = async () => {
+    if (
+      !window.confirm(
+        'Xóa toàn bộ lịch sử cảnh báo CDSS? Nên bấm "Xuất CSV" lưu trữ trước khi xóa.'
+      )
+    ) {
+      return;
+    }
+    try {
+      const res = await apiRequest<{ deletedCount: number }>('/api/cdss/logs', {
+        method: 'DELETE',
+      });
+      toast(`Đã xóa ${res.deletedCount} lượt cảnh báo CDSS.`);
+      await load();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Không thể xóa lịch sử.', 's2');
+    }
+  };
+
   return (
     <>
       <div className="between wrap">
         <h1>Lịch sử cảnh báo CDSS</h1>
-        <button type="button" className="primary" onClick={handleExport}>
-          <Icon id={8} size={16} /> Xuất CSV
-        </button>
+        <div className="row wrap">
+          <button type="button" className="primary" onClick={handleExport}>
+            <Icon id={8} size={16} /> Xuất CSV
+          </button>
+          {isLecturer && (
+            <button type="button" className="danger-btn" onClick={handleClearLogs}>
+              Xóa lịch sử cảnh báo
+            </button>
+          )}
+        </div>
       </div>
 
       <section className="card">

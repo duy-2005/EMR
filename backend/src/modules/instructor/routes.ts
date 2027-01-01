@@ -10,7 +10,10 @@ export function createInstructorRouter(repo: EmrRepository, requireAuth: Request
   const ctrl = createInstructorController(service);
 
   router.use(requireAuth, requireRole('lecturer', 'admin'));
+  router.get('/submissions/export.csv', ctrl.exportCsv);
   router.get('/submissions', ctrl.listSubmissions);
+  router.delete('/submissions', ctrl.deleteBulk);
+  router.delete('/submissions/:id', ctrl.deleteOne);
   router.patch('/submissions/:id/grade', ctrl.grade);
   router.get('/stats', ctrl.stats);
 

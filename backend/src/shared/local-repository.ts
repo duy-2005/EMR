@@ -669,6 +669,12 @@ export class LocalRepository implements EmrRepository {
     return structuredClone(list);
   }
 
+  async clearCdssLogs(): Promise<number> {
+    const count = this.cdssLogs.length;
+    this.cdssLogs = [];
+    return count;
+  }
+
   async getExercises(): Promise<ExerciseItem[]> {
     return structuredClone(this.exercises);
   }
@@ -756,6 +762,34 @@ export class LocalRepository implements EmrRepository {
 
   async deleteSubmission(userId: string, exerciseId: string): Promise<void> {
     this.submissions.delete(this.subKey(userId, exerciseId));
+  }
+
+  async deleteSubmissionById(id: string): Promise<boolean> {
+    for (const [k, sub] of this.submissions.entries()) {
+      if (sub.id === id) {
+        this.submissions.delete(k);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async deleteSubmissionsBulk(filter: {
+    scope: 'graded' | 'draft' | 'all';
+    className?: string;
+    patientCode?: string;
+  }): Promise<number> {
+    let deleted = 0;
+    for (const [k, sub] of Array.from(this.submissions.entries())) {
+      const enriched = this.enrichSubmission(sub);
+      if (filter.scope === 'graded' && sub.status !== 'graded') continue;
+      if (filter.scope === 'draft' && sub.status !== 'draft') continue;
+      if (filter.className && enriched.className !== filter.className) continue;
+      if (filter.patientCode && sub.patientCode !== filter.patientCode.toUpperCase()) continue;
+      this.submissions.delete(k);
+      deleted++;
+    }
+    return deleted;
   }
 
   async gradeSubmission(

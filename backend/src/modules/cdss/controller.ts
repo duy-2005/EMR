@@ -92,6 +92,14 @@ export function createCdssController(service: ReturnType<typeof createCdssServic
     }
   };
 
+  const clearLogs: RequestHandler = async (_req, res, next) => {
+    try {
+      res.json(await service.clearLogs());
+    } catch (err) {
+      next(err);
+    }
+  };
+
   return {
     listRules,
     createRule,
@@ -102,5 +110,6 @@ export function createCdssController(service: ReturnType<typeof createCdssServic
     commit,
     listLogs,
     exportLogsCsv,
+    clearLogs,
   };
 }

@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { DataTable } from '../../components/DataTable';
+import { Icon } from '../../components/Icons';
 import { ModalDialog } from '../../components/ModalDialog';
 import { useApp } from '../../context/AppContext';
-import { apiRequest } from '../../lib/api';
+import { apiRequest, downloadCsv } from '../../lib/api';
 import { MODES } from '../../lib/constants';
 import { ExerciseSubmission } from '../../types';
 
@@ -82,9 +83,85 @@ export const InstructorDashboardPage: React.FC = () => {
     }
   };
 
+  const handleExportCsv = async () => {
+    try {
+      const qs = new URLSearchParams();
+      if (q.trim()) qs.set('q', q.trim());
+      if (className) qs.set('className', className);
+      if (status) qs.set('status', status);
+      await downloadCsv(
+        `/api/instructor/submissions/export.csv${qs.toString() ? `?${qs}` : ''}`,
+        'HUP_BangDiem.csv'
+      );
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Không xuất được CSV.', 's2');
+    }
+  };
+
+  const handleDeleteOne = async (sub: ExerciseSubmission) => {
+    if (!window.confirm(`Xóa bài nộp của ${sub.studentName} (${sub.patientCode})?`)) return;
+    try {
+      await apiRequest(`/api/instructor/submissions/${sub.id}`, { method: 'DELETE' });
+      toast('Đã xóa bài nộp.');
+      await load();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Không thể xóa bài nộp.', 's2');
+    }
+  };
+
+  const handleBulkDelete = async (scope: 'graded' | 'draft' | 'all') => {
+    const scopeLabel =
+      scope === 'graded'
+        ? 'tất cả bài ĐÃ CHẤM'
+        : scope === 'draft'
+        ? 'tất cả bản NHÁP chưa nộp'
+        : 'TOÀN BỘ bài nộp';
+    const clsNote = className ? ` của lớp "${className}"` : '';
+    if (
+      !window.confirm(
+        `Xác nhận xóa ${scopeLabel}${clsNote}? Nên bấm "Xuất CSV bảng điểm" trước khi xóa để lưu trữ.`
+      )
+    ) {
+      return;
+    }
+    try {
+      const qs = new URLSearchParams({ scope });
+      if (className) qs.set('className', className);
+      const res = await apiRequest<{ deletedCount: number }>(
+        `/api/instructor/submissions?${qs}`,
+        { method: 'DELETE' }
+      );
+      toast(`Đã dọn ${res.deletedCount} bài nộp.`);
+      await load();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Không thể xóa dữ liệu.', 's2');
+    }
+  };
+
   return (
     <>
-      <h1>Chấm bài &amp; Thống kê lớp học</h1>
+      <div className="between wrap">
+        <h1>Chấm bài &amp; Thống kê lớp học</h1>
+        <div className="row wrap">
+          <button type="button" className="compact primary" onClick={handleExportCsv}>
+            <Icon id={8} size={15} /> Xuất CSV bảng điểm
+          </button>
+          <button
+            type="button"
+            className="compact danger-btn"
+            onClick={() => handleBulkDelete('graded')}
+          >
+            Dọn bài đã chấm
+          </button>
+          <button
+            type="button"
+            className="compact danger-btn"
+            onClick={() => handleBulkDelete('all')}
+          >
+            Xóa toàn bộ bài nộp
+          </button>
+        </div>
+      </div>
 
       {stats && (
         <div className="stats">
@@ -186,13 +263,22 @@ export const InstructorDashboardPage: React.FC = () => {
               </td>
               <td>{sub.score != null ? <b className="green">{sub.score} / 10</b> : '—'}</td>
               <td>
-                <button
-                  type="button"
-                  className="compact primary"
-                  onClick={() => openGrade(sub)}
-                >
-                  {sub.status === 'graded' ? 'Xem / Sửa điểm' : 'Chấm bài'}
-                </button>
+                <div className="row wrap" style={{ gap: 4 }}>
+                  <button
+                    type="button"
+                    className="compact primary"
+                    onClick={() => openGrade(sub)}
+                  >
+                    {sub.status === 'graded' ? 'Xem / Sửa điểm' : 'Chấm bài'}
+                  </button>
+                  <button
+                    type="button"
+                    className="link danger"
+                    onClick={() => handleDeleteOne(sub)}
+                  >
+                    Xóa
+                  </button>
+                </div>
               </td>
             </tr>
           ))}

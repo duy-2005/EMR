@@ -343,5 +343,10 @@ export function createCdssService(repo: EmrRepository) {
       ]);
       return { filename: 'HUP_CDSS.csv', csv: toCsv([header, ...rows]) };
     },
+
+    async clearLogs() {
+      const deletedCount = await repo.clearCdssLogs();
+      return { ok: true, deletedCount };
+    },
   };
 }

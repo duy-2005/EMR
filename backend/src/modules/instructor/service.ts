@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { hasText } from '../../shared/clinical-math';
+import { hasText, toCsv } from '../../shared/clinical-math';
 import { AppError } from '../../shared/local-repository';
 import { EmrRepository } from '../../shared/repository';
 import { UserProfile } from '../../shared/types';
@@ -7,6 +7,12 @@ import { UserProfile } from '../../shared/types';
 export const gradeSchema = z.object({
   score: z.number().min(0, 'Điểm tối thiểu là 0').max(10, 'Điểm tối đa là 10'),
   lecturerFeedback: z.string().max(5000).optional().default(''),
+});
+
+export const bulkDeleteSchema = z.object({
+  scope: z.enum(['graded', 'draft', 'all']).default('graded'),
+  className: z.string().optional(),
+  patientCode: z.string().optional(),
 });
 
 export function createInstructorService(repo: EmrRepository) {
@@ -49,6 +55,55 @@ export function createInstructorService(repo: EmrRepository) {
       });
       if (!updated) throw new AppError(404, 'Không tìm thấy bài nộp.');
       return { submission: updated };
+    },
+
+    async deleteOne(id: string) {
+      const ok = await repo.deleteSubmissionById(id);
+      if (!ok) throw new AppError(404, 'Không tìm thấy bài nộp.');
+      return { ok: true };
+    },
+
+    async deleteBulk(input: z.infer<typeof bulkDeleteSchema>) {
+      const deletedCount = await repo.deleteSubmissionsBulk(input);
+      return { ok: true, deletedCount };
+    },
+
+    async exportSubmissionsCsv(filter: {
+      className?: string;
+      patientCode?: string;
+      status?: string;
+      q?: string;
+    }) {
+      const { items } = await this.listSubmissions(filter);
+      const header = [
+        'Lớp',
+        'Mã SV',
+        'Họ tên',
+        'Mã BA',
+        'Bài tập',
+        'Trạng thái',
+        'Điểm',
+        'Nhận xét giảng viên',
+        'Thời gian nộp',
+        'Chỉnh sửa gần nhất',
+        'Câu trả lời',
+        'Nguồn tra cứu',
+      ];
+      const rows = items.map((s) => [
+        s.className || '',
+        s.studentCode || '',
+        s.studentName || '',
+        s.patientCode,
+        s.exerciseTitle || '',
+        s.status === 'graded' ? 'Đã chấm' : s.status === 'submitted' ? 'Đã nộp' : 'Nháp',
+        s.score ?? '',
+        s.lecturerFeedback || '',
+        s.submittedAt ? new Date(s.submittedAt).toLocaleString('vi-VN') : '',
+        s.snapshot?.lastEditedAt ? new Date(s.snapshot.lastEditedAt).toLocaleString('vi-VN') : '',
+        s.answer || '',
+        s.refs || '',
+      ]);
+      return { filename: 'HUP_BangDiem.csv', csv: toCsv([header, ...rows]) };
     },
 
     async getStats() {

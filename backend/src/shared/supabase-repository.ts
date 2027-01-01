@@ -925,6 +925,17 @@ export class SupabaseRepository implements EmrRepository {
     }));
   }
 
+  async clearCdssLogs(): Promise<number> {
+    const admin = getSupabaseAdmin();
+    const res = await admin
+      .from('cdss_logs')
+      .delete()
+      .not('id', 'is', null)
+      .select('id');
+    if (res.error) throw new AppError(500, `Xóa lịch sử CDSS: ${res.error.message}`);
+    return (res.data || []).length;
+  }
+
   async getExercises(): Promise<ExerciseItem[]> {
     const admin = getSupabaseAdmin();
     const res = await admin
@@ -1050,6 +1061,39 @@ export class SupabaseRepository implements EmrRepository {
       .eq('user_id', userId)
       .eq('exercise_id', exerciseId);
     if (res.error) throw new AppError(500, `Xóa bài nộp: ${res.error.message}`);
+  }
+
+  async deleteSubmissionById(id: string): Promise<boolean> {
+    const admin = getSupabaseAdmin();
+    const res = await admin.from('exercise_submissions').delete().eq('id', id).select('id');
+    if (res.error) throw new AppError(500, `Xóa bài nộp: ${res.error.message}`);
+    return (res.data || []).length > 0;
+  }
+
+  async deleteSubmissionsBulk(filter: {
+    scope: 'graded' | 'draft' | 'all';
+    className?: string;
+    patientCode?: string;
+  }): Promise<number> {
+    const admin = getSupabaseAdmin();
+    const all = await this.getAllSubmissions();
+    const targetIds = all
+      .filter((s) => {
+        if (filter.scope === 'graded' && s.status !== 'graded') return false;
+        if (filter.scope === 'draft' && s.status !== 'draft') return false;
+        if (filter.className && s.className !== filter.className) return false;
+        if (filter.patientCode && s.patientCode !== filter.patientCode.toUpperCase()) return false;
+        return true;
+      })
+      .map((s) => s.id);
+    if (!targetIds.length) return 0;
+    const res = await admin
+      .from('exercise_submissions')
+      .delete()
+      .in('id', targetIds)
+      .select('id');
+    if (res.error) throw new AppError(500, `Xóa bài nộp hàng loạt: ${res.error.message}`);
+    return (res.data || []).length;
   }
 
   async gradeSubmission(

@@ -26,6 +26,7 @@ export function createCdssRouter(repo: EmrRepository, requireAuth: RequestHandle
   // Logs (scoped inside service: students only see their own logs)
   router.get('/logs/export.csv', ctrl.exportLogsCsv);
   router.get('/logs', ctrl.listLogs);
+  router.delete('/logs', requireRole('lecturer', 'admin'), ctrl.clearLogs);
 
   return router;
 }
