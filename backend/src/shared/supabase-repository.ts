@@ -94,6 +94,7 @@ export class SupabaseRepository implements EmrRepository {
       defaultVital: (row.default_vital as number[]) || [],
       hasPacs: Boolean(row.has_pacs),
       pacsFinding: row.pacs_finding ? String(row.pacs_finding) : null,
+      pacsImageUrl: row.pacs_image_url ? String(row.pacs_image_url) : null,
       frames: frames.sort((a, b) => a.frameIndex - b.frameIndex),
     };
   }
@@ -480,6 +481,23 @@ export class SupabaseRepository implements EmrRepository {
     return this.mapPatient(pRes.data, frames);
   }
 
+  private normalizeFrames(frames: ClinicalFrame[]): ClinicalFrame[] {
+    const parseMs = (f: ClinicalFrame) => {
+      const hhmm = (f.sampleTime || '08:00').slice(0, 5);
+      const t = Date.parse(`${f.day}T${hhmm}:00Z`);
+      return Number.isNaN(t) ? 0 : t;
+    };
+    const baseMs = frames.length ? parseMs(frames[0]) : 0;
+    return frames.map((f, idx) => {
+      const diffHours = baseMs ? Math.max(0, Math.round((parseMs(f) - baseMs) / 3600000)) : idx * 24;
+      return {
+        ...f,
+        frameIndex: idx,
+        hoursOffset: idx === 0 ? 0 : diffHours,
+      };
+    });
+  }
+
   async createPatientCase(
     input: CreatePatientCaseInput
   ): Promise<{ patient: PatientRecord; exercise: ExerciseItem }> {
@@ -497,9 +515,32 @@ export class SupabaseRepository implements EmrRepository {
       throw new AppError(409, `Mã bệnh án ${code} đã tồn tại.`);
     }
 
-    const defaultVital = input.defaultVital?.length === 5 ? input.defaultVital : [120, 80, 76, 98, 36.7];
-    const defaultLabs = input.defaultLabs?.length === 6 ? input.defaultLabs : [4.2, 80, 5.2, 138, 1.2, null];
-    const defaultMeds = input.defaultMeds ? input.defaultMeds : [];
+    const fallbackVital = input.defaultVital?.length === 5 ? input.defaultVital : [120, 80, 76, 98, 36.7];
+    const fallbackLabs = input.defaultLabs?.length === 6 ? input.defaultLabs : [4.2, 80, 5.2, 138, 1.2, null];
+    const fallbackMeds = input.defaultMeds ? input.defaultMeds : [];
+
+    const rawFrames: ClinicalFrame[] =
+      input.frames && input.frames.length > 0
+        ? input.frames
+        : [
+            {
+              frameIndex: 0,
+              day: input.admitDate,
+              hoursOffset: 0,
+              sampleTime: '08:00',
+              reportedTime: '08:45',
+              visitTime: '09:00',
+              vital: fallbackVital,
+              labs: fallbackLabs,
+              focusValue: null,
+              meds: fallbackMeds,
+              stoppedMeds: [],
+              evalText: input.story || 'Tiếp nhận bệnh nhân mới.',
+              plan: 'Theo dõi diễn biến và đánh giá chỉ định thuốc.',
+            },
+          ];
+    const framesInput = this.normalizeFrames(rawFrames);
+    const lastFrame = framesInput[framesInput.length - 1];
 
     const pInsert = await admin
       .from('patients')
@@ -514,7 +555,7 @@ export class SupabaseRepository implements EmrRepository {
         dx: input.dx.trim(),
         allergies: (input.allergies || '').trim(),
         ward: input.ward.trim(),
-        story: (input.story || '').trim(),
+        story: (input.story || framesInput[0].evalText || '').trim(),
         pregnancy_week: input.pregnancyWeek ?? null,
         admit_date: input.admitDate,
         discharge_date: input.dischargeDate || null,
@@ -524,36 +565,16 @@ export class SupabaseRepository implements EmrRepository {
         focus_metric: (input.focusMetric || 'Creatinin').trim(),
         focus_unit: (input.focusUnit || 'µmol/L').trim(),
         clinical_tip: (input.clinicalTip || '').trim(),
-        default_meds: defaultMeds,
-        default_labs: defaultLabs,
-        default_vital: defaultVital,
+        default_meds: lastFrame.meds,
+        default_labs: lastFrame.labs,
+        default_vital: lastFrame.vital,
         has_pacs: Boolean(input.hasPacs),
         pacs_finding: input.pacsFinding ?? null,
+        pacs_image_url: input.pacsImageUrl ?? null,
       })
       .select('*')
       .single();
     const pRow = assertDb(pInsert, 'Tạo bệnh án');
-
-    const framesInput: ClinicalFrame[] =
-      input.frames && input.frames.length > 0
-        ? input.frames.map((f, idx) => ({ ...f, frameIndex: idx }))
-        : [
-            {
-              frameIndex: 0,
-              day: input.admitDate,
-              hoursOffset: 0,
-              sampleTime: '08:00',
-              reportedTime: '08:45',
-              visitTime: '09:00',
-              vital: defaultVital,
-              labs: defaultLabs,
-              focusValue: null,
-              meds: defaultMeds,
-              stoppedMeds: [],
-              evalText: input.story || 'Tiếp nhận bệnh nhân mới.',
-              plan: 'Theo dõi diễn biến và đánh giá chỉ định thuốc.',
-            },
-          ];
 
     const fInsert = await admin
       .from('clinical_frames')
@@ -645,19 +666,29 @@ export class SupabaseRepository implements EmrRepository {
     if (patch.defaultVital !== undefined) pBody.default_vital = patch.defaultVital;
     if (patch.hasPacs !== undefined) pBody.has_pacs = Boolean(patch.hasPacs);
     if ('pacsFinding' in patch) pBody.pacs_finding = patch.pacsFinding ?? null;
+    if ('pacsImageUrl' in patch) pBody.pacs_image_url = patch.pacsImageUrl ?? null;
+
+    const normalizedFrames =
+      patch.frames && patch.frames.length > 0 ? this.normalizeFrames(patch.frames) : null;
+    if (normalizedFrames) {
+      const lastFrame = normalizedFrames[normalizedFrames.length - 1];
+      pBody.default_vital = lastFrame.vital;
+      pBody.default_labs = lastFrame.labs;
+      pBody.default_meds = lastFrame.meds;
+    }
 
     const pUpd = await admin.from('patients').update(pBody).eq('id', existing.id).select('*').single();
     const pRow = assertDb(pUpd, 'Cập nhật bệnh án');
 
-    if (patch.frames && patch.frames.length > 0) {
+    if (normalizedFrames) {
       const delRes = await admin.from('clinical_frames').delete().eq('patient_id', existing.id);
       if (delRes.error) throw new AppError(500, `Cập nhật mốc lâm sàng: ${delRes.error.message}`);
       const fIns = await admin
         .from('clinical_frames')
         .insert(
-          patch.frames.map((f, idx) => ({
+          normalizedFrames.map((f) => ({
             patient_id: existing.id,
-            frame_index: idx,
+            frame_index: f.frameIndex,
             day: f.day,
             hours_offset: f.hoursOffset,
             sample_time: f.sampleTime,

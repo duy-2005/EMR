@@ -372,6 +372,26 @@ export class LocalRepository implements EmrRepository {
     };
   }
 
+  private normalizeFrames(frames: ClinicalFrame[]): ClinicalFrame[] {
+    const parseMs = (f: ClinicalFrame) => {
+      const hhmm = (f.sampleTime || '08:00').slice(0, 5);
+      const t = Date.parse(`${f.day}T${hhmm}:00Z`);
+      return Number.isNaN(t) ? 0 : t;
+    };
+    const sorted = frames.map((f) => structuredClone(f));
+    const baseMs = sorted.length ? parseMs(sorted[0]) : 0;
+    return sorted.map((f, idx) => {
+      const diffHours = baseMs ? Math.max(0, Math.round((parseMs(f) - baseMs) / 3600000)) : idx * 24;
+      return {
+        ...f,
+        frameIndex: idx,
+        hoursOffset: f.hoursOffset != null && f.hoursOffset >= 0 && idx > 0 && f.hoursOffset > 0
+          ? f.hoursOffset
+          : diffHours,
+      };
+    });
+  }
+
   async createPatientCase(
     input: CreatePatientCaseInput
   ): Promise<{ patient: PatientRecord; exercise: ExerciseItem }> {
@@ -382,21 +402,26 @@ export class LocalRepository implements EmrRepository {
       throw new AppError(409, `Mã bệnh án ${code} đã tồn tại.`);
     }
 
-    const defaultVital = input.defaultVital?.length === 5 ? input.defaultVital : [120, 80, 76, 98, 36.7];
-    const defaultLabs = input.defaultLabs?.length === 6 ? input.defaultLabs : [4.2, 80, 5.2, 138, 1.2, null];
-    const defaultMeds = input.defaultMeds ? structuredClone(input.defaultMeds) : [];
-    const frames =
+    const fallbackVital = input.defaultVital?.length === 5 ? input.defaultVital : [120, 80, 76, 98, 36.7];
+    const fallbackLabs = input.defaultLabs?.length === 6 ? input.defaultLabs : [4.2, 80, 5.2, 138, 1.2, null];
+    const fallbackMeds = input.defaultMeds ? structuredClone(input.defaultMeds) : [];
+    const rawFrames =
       input.frames && input.frames.length > 0
-        ? input.frames.map((f, idx) => ({ ...structuredClone(f), frameIndex: idx }))
+        ? input.frames
         : [
             this.buildDefaultFrame({
               admitDate: input.admitDate,
               story: input.story || '',
-              vital: defaultVital,
-              labs: defaultLabs,
-              meds: defaultMeds,
+              vital: fallbackVital,
+              labs: fallbackLabs,
+              meds: fallbackMeds,
             }),
           ];
+    const frames = this.normalizeFrames(rawFrames);
+    const lastFrame = frames[frames.length - 1];
+    const defaultVital = lastFrame.vital.length === 5 ? lastFrame.vital.slice() : fallbackVital;
+    const defaultLabs = lastFrame.labs.length === 6 ? lastFrame.labs.slice() : fallbackLabs;
+    const defaultMeds = structuredClone(lastFrame.meds || fallbackMeds);
 
     const patient: PatientRecord = {
       id: `local-patient-${code}`,
@@ -410,7 +435,7 @@ export class LocalRepository implements EmrRepository {
       dx: input.dx.trim(),
       allergies: (input.allergies || '').trim(),
       ward: input.ward.trim(),
-      story: (input.story || '').trim(),
+      story: (input.story || frames[0].evalText || '').trim(),
       pregnancyWeek: input.pregnancyWeek ?? null,
       admitDate: input.admitDate,
       dischargeDate: input.dischargeDate || null,
@@ -425,6 +450,7 @@ export class LocalRepository implements EmrRepository {
       defaultVital,
       hasPacs: Boolean(input.hasPacs),
       pacsFinding: input.pacsFinding ?? null,
+      pacsImageUrl: input.pacsImageUrl ?? null,
       frames,
     };
 
@@ -484,9 +510,15 @@ export class LocalRepository implements EmrRepository {
     if (patch.defaultVital !== undefined) patient.defaultVital = patch.defaultVital.slice();
     if (patch.hasPacs !== undefined) patient.hasPacs = Boolean(patch.hasPacs);
     if ('pacsFinding' in patch) patient.pacsFinding = patch.pacsFinding ?? null;
+    if ('pacsImageUrl' in patch) patient.pacsImageUrl = patch.pacsImageUrl ?? null;
 
     if (patch.frames && patch.frames.length > 0) {
-      patient.frames = patch.frames.map((f, idx) => ({ ...structuredClone(f), frameIndex: idx }));
+      const normalized = this.normalizeFrames(patch.frames);
+      patient.frames = normalized;
+      const lastFrame = normalized[normalized.length - 1];
+      patient.defaultVital = lastFrame.vital.slice();
+      patient.defaultLabs = lastFrame.labs.slice();
+      patient.defaultMeds = structuredClone(lastFrame.meds);
     } else if (patient.frames.length > 0) {
       const lastIdx = patient.frames.length - 1;
       patient.frames[lastIdx] = {

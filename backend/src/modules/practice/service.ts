@@ -5,7 +5,7 @@ import { EmrRepository } from '../../shared/repository';
 import { PracticeState, UserProfile } from '../../shared/types';
 
 export const startPracticeSchema = z.object({
-  frameIndex: z.number().int().min(0).max(3),
+  frameIndex: z.number().int().min(0).max(20),
 });
 
 export const updatePracticeProfileSchema = z.object({

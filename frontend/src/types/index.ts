@@ -67,6 +67,7 @@ export interface PatientRecord {
   defaultVital: number[];
   hasPacs: boolean;
   pacsFinding: string | null;
+  pacsImageUrl?: string | null;
   frames: ClinicalFrame[];
 }
 

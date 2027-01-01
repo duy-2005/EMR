@@ -93,6 +93,7 @@ create table if not exists public.patients (
   default_vital jsonb not null default '[]'::jsonb,
   has_pacs boolean not null default false,
   pacs_finding text,
+  pacs_image_url text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );

@@ -332,5 +332,68 @@ describe('EMR-HUP API integration', () => {
       .get('/api/instructor/stats')
       .set('Authorization', `Bearer ${okLec.body.token}`);
     expect(lecStats.status).toBe(200);
+
+    // 5. Upload PACS image + create multi-frame case with INR focusMetric
+    const uploadRes = await request(app)
+      .post('/api/patients/pacs-upload')
+      .set('Authorization', `Bearer ${okLec.body.token}`)
+      .send({
+        contentType: 'image/png',
+        base64: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      });
+    expect(uploadRes.status).toBe(201);
+    expect(uploadRes.body.url).toContain('data:image/png;base64,');
+
+    const multiFrameRes = await request(app)
+      .post('/api/patients')
+      .set('Authorization', `Bearer ${okLec.body.token}`)
+      .send({
+        name: 'Ca Đa Mốc INR',
+        sex: 'Nữ',
+        age: 64,
+        weight: 56,
+        height: 158,
+        dx: 'I48 • Rung nhĩ',
+        ward: 'Nội tim mạch',
+        admitDate: '2026-12-27',
+        focusMetric: 'INR',
+        focusUnit: 'lần',
+        hasPacs: true,
+        pacsFinding: 'Bóng tim hơi rộng.',
+        pacsImageUrl: uploadRes.body.url,
+        frames: [
+          {
+            day: '2026-12-27',
+            sampleTime: '06:00',
+            reportedTime: '06:45',
+            visitTime: '07:00',
+            vital: [130, 80, 82, 98, 36.7],
+            labs: [4.2, 90, 5.2, 138, 1.2, null],
+            focusValue: 1.7,
+            meds: [['Warfarin', '2 mg', 'Uống', '18 giờ']],
+            stoppedMeds: [],
+            evalText: 'Mốc 1 nhập viện',
+            plan: 'Theo dõi INR',
+          },
+          {
+            day: '2026-12-29',
+            sampleTime: '06:00',
+            reportedTime: '06:45',
+            visitTime: '07:00',
+            vital: [128, 78, 78, 98, 36.6],
+            labs: [4.6, 102, 5.1, 139, 1.2, null],
+            focusValue: 2.3,
+            meds: [['Warfarin', '2 mg', 'Uống', '18 giờ']],
+            stoppedMeds: ['Aspirin'],
+            evalText: 'Mốc 2 kiểm tra lại',
+            plan: 'Giữ liều Warfarin',
+          },
+        ],
+      });
+    expect(multiFrameRes.status).toBe(201);
+    expect(multiFrameRes.body.patient.frames.length).toBe(2);
+    expect(multiFrameRes.body.patient.frames[1].hoursOffset).toBe(48);
+    expect(multiFrameRes.body.patient.defaultLabs[1]).toBe(102);
+    expect(multiFrameRes.body.patient.pacsImageUrl).toBe(uploadRes.body.url);
   });
 });

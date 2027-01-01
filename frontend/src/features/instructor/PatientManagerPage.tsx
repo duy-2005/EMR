@@ -6,7 +6,7 @@ import { ModalDialog } from '../../components/ModalDialog';
 import { useApp } from '../../context/AppContext';
 import { apiRequest } from '../../lib/api';
 import { formatDate, ROUTES, TESTS, UNITS } from '../../lib/constants';
-import { EffectivePatientState, MedTuple, PatientListItem } from '../../types';
+import { ClinicalFrame, EffectivePatientState, MedTuple, PatientListItem } from '../../types';
 
 interface MedDraft {
   drug: string;
@@ -15,7 +15,63 @@ interface MedDraft {
   freq: string;
 }
 
+interface FrameDraft {
+  day: string;
+  sampleTime: string;
+  reportedTime: string;
+  visitTime: string;
+  vital: string[];
+  labs: string[];
+  focusValue: string;
+  meds: MedDraft[];
+  stoppedMedsText: string;
+  evalText: string;
+  plan: string;
+}
+
 const emptyMed = (): MedDraft => ({ drug: '', dose: '', route: 'Uống', freq: '' });
+
+const addDaysIso = (isoDate: string, days: number) => {
+  const t = Date.parse(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(t)) return isoDate;
+  return new Date(t + days * 86400000).toISOString().slice(0, 10);
+};
+
+const emptyFrame = (day: string): FrameDraft => ({
+  day,
+  sampleTime: '06:00',
+  reportedTime: '06:45',
+  visitTime: '07:00',
+  vital: ['120', '80', '76', '98', '36.7'],
+  labs: ['4.2', '80', '5.2', '138', '1.2', ''],
+  focusValue: '',
+  meds: [emptyMed()],
+  stoppedMedsText: '',
+  evalText: '',
+  plan: '',
+});
+
+const fromFrameRecord = (f: ClinicalFrame): FrameDraft => ({
+  day: f.day,
+  sampleTime: f.sampleTime || '06:00',
+  reportedTime: f.reportedTime || '06:45',
+  visitTime: f.visitTime || '07:00',
+  vital:
+    f.vital && f.vital.length === 5
+      ? f.vital.map((v) => String(v))
+      : ['120', '80', '76', '98', '36.7'],
+  labs: [0, 1, 2, 3, 4, 5].map((i) => (f.labs?.[i] == null ? '' : String(f.labs[i]))),
+  focusValue: f.focusValue == null ? '' : String(f.focusValue),
+  meds: (f.meds || []).map((m) => ({
+    drug: m[0] || '',
+    dose: m[1] || '',
+    route: m[2] || 'Uống',
+    freq: m[3] || '',
+  })),
+  stoppedMedsText: (f.stoppedMeds || []).join(', '),
+  evalText: f.evalText || '',
+  plan: f.plan || '',
+});
 
 export const PatientManagerPage: React.FC = () => {
   const { patientsList, refreshPatientsList, refreshPatient, setPatientCode, pharmacyMeta, toast } =
@@ -26,15 +82,16 @@ export const PatientManagerPage: React.FC = () => {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCode, setEditingCode] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [uploadingPacs, setUploadingPacs] = useState(false);
 
-  // Form fields
+  // Part 1: Patient Info
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [sex, setSex] = useState<'Nam' | 'Nữ'>('Nam');
-  const [age, setAge] = useState('50');
+  const [age, setAge] = useState('55');
   const [weight, setWeight] = useState('60');
   const [height, setHeight] = useState('165');
-  const [ward, setWard] = useState('Nội tổng hợp');
+  const [ward, setWard] = useState('Nội tim mạch');
   const [pregnancyWeek, setPregnancyWeek] = useState('');
   const [admitDate, setAdmitDate] = useState(new Date().toISOString().slice(0, 10));
   const [dischargeDate, setDischargeDate] = useState('');
@@ -44,15 +101,24 @@ export const PatientManagerPage: React.FC = () => {
   const [history, setHistory] = useState('');
   const [priorMeds, setPriorMeds] = useState('');
   const [clinicalTip, setClinicalTip] = useState('');
-  const [vital, setVital] = useState(['120', '80', '76', '98', '36.7']);
-  const [labs, setLabs] = useState(['4.2', '80', '5.2', '138', '1.2', '']);
-  const [meds, setMeds] = useState<MedDraft[]>([]);
+  const [focusMetric, setFocusMetric] = useState('INR');
+  const [focusUnit, setFocusUnit] = useState('lần');
 
-  // Exercise fields
+  // Part 2: Timeline frames
+  const [frames, setFrames] = useState<FrameDraft[]>([emptyFrame(new Date().toISOString().slice(0, 10))]);
+  const [activeFrameIdx, setActiveFrameIdx] = useState(0);
+
+  // Part 3: PACS
+  const [hasPacs, setHasPacs] = useState(false);
+  const [pacsFinding, setPacsFinding] = useState('');
+  const [pacsImageUrl, setPacsImageUrl] = useState('');
+
+  // Part 4: Exercise
   const [exTitle, setExTitle] = useState('');
   const [exPrompt, setExPrompt] = useState('');
   const [exHint, setExHint] = useState('');
   const [exDemoDrug, setExDemoDrug] = useState('');
+  const [exSourceNote, setExSourceNote] = useState('');
 
   const filtered = useMemo(() => {
     const query = q.trim().toLowerCase();
@@ -62,7 +128,14 @@ export const PatientManagerPage: React.FC = () => {
     );
   }, [patientsList, q]);
 
+  const activeFrame = frames[activeFrameIdx] || frames[0];
+
+  const updateActiveFrame = (updater: (prev: FrameDraft) => FrameDraft) => {
+    setFrames((prev) => prev.map((f, i) => (i === activeFrameIdx ? updater(f) : f)));
+  };
+
   const openCreate = () => {
+    const today = new Date().toISOString().slice(0, 10);
     setEditingCode(null);
     setCode('');
     setName('');
@@ -72,7 +145,7 @@ export const PatientManagerPage: React.FC = () => {
     setHeight('165');
     setWard('Nội tim mạch');
     setPregnancyWeek('');
-    setAdmitDate(new Date().toISOString().slice(0, 10));
+    setAdmitDate(today);
     setDischargeDate('');
     setAllergies('');
     setDx('');
@@ -80,13 +153,18 @@ export const PatientManagerPage: React.FC = () => {
     setHistory('');
     setPriorMeds('');
     setClinicalTip('');
-    setVital(['120', '80', '76', '98', '36.7']);
-    setLabs(['4.2', '80', '5.2', '138', '1.2', '']);
-    setMeds([emptyMed()]);
+    setFocusMetric('INR');
+    setFocusUnit('lần');
+    setFrames([emptyFrame(today)]);
+    setActiveFrameIdx(0);
+    setHasPacs(false);
+    setPacsFinding('');
+    setPacsImageUrl('');
     setExTitle('');
     setExPrompt('');
     setExHint('');
     setExDemoDrug('');
+    setExSourceNote('');
     setModalOpen(true);
   };
 
@@ -101,6 +179,7 @@ export const PatientManagerPage: React.FC = () => {
             prompt: string;
             selfAssessmentHint: string | null;
             demoDrug: string | null;
+            sourceNote: string | null;
           };
         }>(`/api/exercises/${item.code}`),
       ]);
@@ -122,26 +201,22 @@ export const PatientManagerPage: React.FC = () => {
       setHistory(p.history || '');
       setPriorMeds(p.priorMeds || '');
       setClinicalTip(p.clinicalTip || '');
-      setVital(
-        p.defaultVital.length === 5
-          ? p.defaultVital.map((v) => String(v))
-          : ['120', '80', '76', '98', '36.7']
+      setFocusMetric(p.focusMetric || 'Creatinin');
+      setFocusUnit(p.focusUnit || 'µmol/L');
+      setFrames(
+        p.frames && p.frames.length > 0
+          ? p.frames.map(fromFrameRecord)
+          : [emptyFrame(p.admitDate)]
       );
-      setLabs(
-        p.defaultLabs.slice(0, 6).map((v) => (v == null ? '' : String(v)))
-      );
-      setMeds(
-        p.defaultMeds.map((m) => ({
-          drug: m[0] || '',
-          dose: m[1] || '',
-          route: m[2] || 'Uống',
-          freq: m[3] || '',
-        }))
-      );
+      setActiveFrameIdx(0);
+      setHasPacs(Boolean(p.hasPacs || p.pacsImageUrl));
+      setPacsFinding(p.pacsFinding || '');
+      setPacsImageUrl(p.pacsImageUrl || '');
       setExTitle(exRes.exercise.title || '');
       setExPrompt(exRes.exercise.prompt || '');
       setExHint(exRes.exercise.selfAssessmentHint || '');
       setExDemoDrug(exRes.exercise.demoDrug || '');
+      setExSourceNote(exRes.exercise.sourceNote || '');
       setModalOpen(true);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Không tải được ca bệnh.', 's2');
@@ -150,13 +225,104 @@ export const PatientManagerPage: React.FC = () => {
     }
   };
 
+  const addNewFrame = () => {
+    const lastDay = frames[frames.length - 1]?.day || admitDate;
+    const next = [...frames, emptyFrame(addDaysIso(lastDay, 1))];
+    setFrames(next);
+    setActiveFrameIdx(next.length - 1);
+  };
+
+  const cloneCurrentFrame = () => {
+    const src = activeFrame;
+    const cloned: FrameDraft = {
+      ...structuredClone(src),
+      day: addDaysIso(src.day, 1),
+      stoppedMedsText: '',
+    };
+    const next = [...frames, cloned];
+    setFrames(next);
+    setActiveFrameIdx(next.length - 1);
+    toast('Đã nhân bản mốc (+1 ngày). Bạn chỉ cần sửa các chỉ số thay đổi.', 's0');
+  };
+
+  const removeCurrentFrame = () => {
+    if (frames.length <= 1) {
+      toast('Cần giữ lại ít nhất 1 mốc thời gian.', 's1');
+      return;
+    }
+    const next = frames.filter((_, i) => i !== activeFrameIdx);
+    setFrames(next);
+    setActiveFrameIdx(Math.max(0, activeFrameIdx - 1));
+  };
+
+  const handlePacsFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      toast('Chỉ hỗ trợ ảnh JPG, PNG hoặc WEBP.', 's1');
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast('Ảnh PACS tối đa 5 MB.', 's1');
+      return;
+    }
+    setUploadingPacs(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('Không đọc được tệp ảnh.'));
+        reader.readAsDataURL(file);
+      });
+      const base64 = dataUrl.split(',')[1] || '';
+      const res = await apiRequest<{ url: string }>('/api/patients/pacs-upload', {
+        method: 'POST',
+        body: JSON.stringify({ contentType: file.type, base64 }),
+      });
+      setPacsImageUrl(res.url);
+      setHasPacs(true);
+      toast('Đã tải ảnh PACS lên thành công.');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Tải ảnh PACS thất bại.', 's2');
+    } finally {
+      setUploadingPacs(false);
+      e.target.value = '';
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
-      const cleanedMeds: MedTuple[] = meds
-        .filter((m) => m.drug.trim())
-        .map((m) => [m.drug.trim(), m.dose.trim(), m.route.trim() || 'Uống', m.freq.trim()]);
+      const formattedFrames = frames.map((f, idx) => ({
+        frameIndex: idx,
+        day: f.day,
+        hoursOffset: 0,
+        sampleTime: f.sampleTime || '06:00',
+        reportedTime: f.reportedTime || '06:45',
+        visitTime: f.visitTime || '07:00',
+        vital: f.vital.map((v) => Number(v) || 0),
+        labs: f.labs.map((v) => (v.trim() === '' ? null : Number(v))),
+        focusValue: f.focusValue.trim() === '' ? null : Number(f.focusValue),
+        meds: f.meds
+          .filter((m) => m.drug.trim())
+          .map(
+            (m): MedTuple => [
+              m.drug.trim(),
+              m.dose.trim(),
+              m.route.trim() || 'Uống',
+              m.freq.trim(),
+            ]
+          ),
+        stoppedMeds: f.stoppedMedsText
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+        evalText: f.evalText.trim(),
+        plan: f.plan.trim(),
+      }));
+
+      const last = formattedFrames[formattedFrames.length - 1];
 
       const payload = {
         ...(editingCode ? {} : code.trim() ? { code: code.trim().toUpperCase() } : {}),
@@ -175,9 +341,15 @@ export const PatientManagerPage: React.FC = () => {
         history: history.trim(),
         priorMeds: priorMeds.trim(),
         clinicalTip: clinicalTip.trim(),
-        defaultVital: vital.map((v) => Number(v) || 0),
-        defaultLabs: labs.map((v) => (v.trim() === '' ? null : Number(v))),
-        defaultMeds: cleanedMeds,
+        focusMetric: focusMetric.trim() || 'Creatinin',
+        focusUnit: focusUnit.trim() || 'µmol/L',
+        defaultVital: last.vital,
+        defaultLabs: last.labs,
+        defaultMeds: last.meds,
+        hasPacs: hasPacs || Boolean(pacsImageUrl.trim()),
+        pacsFinding: pacsFinding.trim() || null,
+        pacsImageUrl: pacsImageUrl.trim() || null,
+        frames: formattedFrames,
         exercise:
           exTitle.trim() && exPrompt.trim()
             ? {
@@ -185,6 +357,7 @@ export const PatientManagerPage: React.FC = () => {
                 prompt: exPrompt.trim(),
                 selfAssessmentHint: exHint.trim(),
                 demoDrug: exDemoDrug.trim() || null,
+                sourceNote: exSourceNote.trim() || null,
               }
             : undefined,
       };
@@ -194,7 +367,7 @@ export const PatientManagerPage: React.FC = () => {
           method: 'PATCH',
           body: JSON.stringify(payload),
         });
-        toast(`Đã cập nhật bệnh án ${editingCode}.`);
+        toast(`Đã cập nhật đầy đủ bệnh án ${editingCode}.`);
       } else {
         const res = await apiRequest<{ patient: { code: string } }>('/api/patients', {
           method: 'POST',
@@ -239,9 +412,9 @@ export const PatientManagerPage: React.FC = () => {
       </div>
 
       <div className="note">
-        Mọi bệnh nhân bạn thêm/sửa ở đây sẽ được lưu thẳng vào cơ sở dữ liệu (Supabase khi
-        chạy <code>DATA_MODE=supabase</code>) và tự động tạo kèm bài tập tương ứng cho sinh
-        viên.
+        Hỗ trợ nhập &amp; chỉnh sửa đầy đủ dữ liệu giống hệt 25 ca gốc: thông tin lâm sàng,
+        <b> nhiều mốc diễn biến theo ngày</b>, <b>chỉ số theo dõi chính (INR, CRP, eGFR...)</b>,
+        <b> tải ảnh PACS thật lên Supabase Storage</b>, cùng đề bài và đáp án chấm điểm.
       </div>
 
       <section className="card">
@@ -253,7 +426,9 @@ export const PatientManagerPage: React.FC = () => {
             value={q}
             onChange={(e) => setQ(e.target.value)}
           />
-          <span className="pill">{filtered.length} / {patientsList.length} bệnh án</span>
+          <span className="pill">
+            {filtered.length} / {patientsList.length} bệnh án
+          </span>
         </div>
 
         <DataTable
@@ -313,12 +488,21 @@ export const PatientManagerPage: React.FC = () => {
 
       <ModalDialog
         open={modalOpen}
-        title={editingCode ? `Chỉnh sửa bệnh án ${editingCode}` : 'Thêm bệnh nhân & bài tập mới'}
+        title={
+          editingCode ? `Chỉnh sửa đầy đủ bệnh án ${editingCode}` : 'Thêm bệnh nhân & bài tập mới'
+        }
         onClose={() => setModalOpen(false)}
-        width="min(860px, 96vw)"
+        width="min(940px, 97vw)"
       >
         <form className="stack" onSubmit={handleSave}>
-          <h3>1. Thông tin bệnh nhân &amp; chẩn đoán</h3>
+          <datalist id="pm-drugs">
+            {(pharmacyMeta?.activeIngredients || []).map((d) => (
+              <option key={d} value={d} />
+            ))}
+          </datalist>
+
+          {/* PART 1 */}
+          <h3>1. Thông tin bệnh nhân, chẩn đoán &amp; chỉ số theo dõi chính</h3>
           <div className="tw">
             <label>
               Mã bệnh án (để trống tự sinh)
@@ -416,12 +600,28 @@ export const PatientManagerPage: React.FC = () => {
                 onChange={(e) => setDischargeDate(e.target.value)}
               />
             </label>
+            <label>
+              Chỉ số theo dõi chính (biểu đồ LIS)
+              <input
+                placeholder="VD: INR, CRP, HbA1c, Cân nặng..."
+                value={focusMetric}
+                onChange={(e) => setFocusMetric(e.target.value)}
+              />
+            </label>
+            <label>
+              Đơn vị chỉ số theo dõi chính
+              <input
+                placeholder="VD: lần, mg/L, %, kg..."
+                value={focusUnit}
+                onChange={(e) => setFocusUnit(e.target.value)}
+              />
+            </label>
           </div>
 
           <label>
             Chẩn đoán (ngăn cách bệnh chính và mắc kèm bằng |) *
             <input
-              placeholder="I10 • Tăng huyết áp|E11 • Đái tháo đường típ 2"
+              placeholder="I48 • Rung nhĩ|I10 • Tăng huyết áp"
               value={dx}
               onChange={(e) => setDx(e.target.value)}
               required
@@ -454,137 +654,391 @@ export const PatientManagerPage: React.FC = () => {
             <input value={clinicalTip} onChange={(e) => setClinicalTip(e.target.value)} />
           </label>
 
-          <h3 className="split">2. Sinh hiệu, xét nghiệm &amp; đơn thuốc ban đầu</h3>
-          <div className="filters" style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}>
-            {['HA tâm thu', 'HA tâm trương', 'Nhịp tim', 'SpO₂ (%)', 'Nhiệt độ (°C)'].map(
-              (lbl, idx) => (
-                <label key={lbl}>
-                  {lbl}
+          {/* PART 2 */}
+          <h3 className="split">2. Diễn biến theo nhiều ngày ({frames.length} mốc)</h3>
+          <div className="between wrap">
+            <div className="row wrap" style={{ gap: 6 }}>
+              {frames.map((f, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  className={`compact ${idx === activeFrameIdx ? 'primary' : ''}`}
+                  onClick={() => setActiveFrameIdx(idx)}
+                >
+                  Mốc {idx + 1} · {formatDate(f.day).slice(0, 5)}
+                </button>
+              ))}
+            </div>
+            <div className="row wrap" style={{ gap: 6 }}>
+              <button type="button" className="compact" onClick={cloneCurrentFrame}>
+                Nhân bản mốc (+1 ngày)
+              </button>
+              <button type="button" className="compact" onClick={addNewFrame}>
+                <Icon id={10} size={14} /> Thêm mốc mới
+              </button>
+              {frames.length > 1 && (
+                <button
+                  type="button"
+                  className="compact danger-btn"
+                  onClick={removeCurrentFrame}
+                >
+                  Xóa mốc này
+                </button>
+              )}
+            </div>
+          </div>
+
+          {activeFrame && (
+            <div
+              className="stack"
+              style={{
+                background: '#f7faf9',
+                border: '1px solid var(--line)',
+                borderRadius: 10,
+                padding: 14,
+              }}
+            >
+              <div className="filters">
+                <label>
+                  Ngày mốc {activeFrameIdx + 1} *
+                  <input
+                    type="date"
+                    value={activeFrame.day}
+                    onChange={(e) =>
+                      updateActiveFrame((prev) => ({ ...prev, day: e.target.value }))
+                    }
+                    required
+                  />
+                </label>
+                <label>
+                  Giờ lấy mẫu
+                  <input
+                    value={activeFrame.sampleTime}
+                    placeholder="06:00"
+                    onChange={(e) =>
+                      updateActiveFrame((prev) => ({ ...prev, sampleTime: e.target.value }))
+                    }
+                  />
+                </label>
+                <label>
+                  Giờ trả kết quả LIS
+                  <input
+                    value={activeFrame.reportedTime}
+                    placeholder="06:45"
+                    onChange={(e) =>
+                      updateActiveFrame((prev) => ({ ...prev, reportedTime: e.target.value }))
+                    }
+                  />
+                </label>
+                <label>
+                  Giờ khám
+                  <input
+                    value={activeFrame.visitTime}
+                    placeholder="07:00"
+                    onChange={(e) =>
+                      updateActiveFrame((prev) => ({ ...prev, visitTime: e.target.value }))
+                    }
+                  />
+                </label>
+              </div>
+
+              <div className="filters" style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}>
+                {['HA tâm thu', 'HA tâm trương', 'Nhịp tim', 'SpO₂ (%)', 'Nhiệt độ (°C)'].map(
+                  (lbl, idx) => (
+                    <label key={lbl}>
+                      {lbl}
+                      <input
+                        type="number"
+                        step="any"
+                        value={activeFrame.vital[idx]}
+                        onChange={(e) =>
+                          updateActiveFrame((prev) => {
+                            const nextV = [...prev.vital];
+                            nextV[idx] = e.target.value;
+                            return { ...prev, vital: nextV };
+                          })
+                        }
+                      />
+                    </label>
+                  )
+                )}
+              </div>
+
+              <div className="filters">
+                {TESTS.slice(0, 6).map((t, idx) => (
+                  <label key={t}>
+                    {t} ({UNITS[idx]})
+                    <input
+                      type="number"
+                      step="any"
+                      value={activeFrame.labs[idx]}
+                      onChange={(e) =>
+                        updateActiveFrame((prev) => {
+                          const nextL = [...prev.labs];
+                          nextL[idx] = e.target.value;
+                          return { ...prev, labs: nextL };
+                        })
+                      }
+                    />
+                  </label>
+                ))}
+                <label>
+                  <span className="green">
+                    {focusMetric || 'Chỉ số chính'} ({focusUnit || '—'})
+                  </span>
                   <input
                     type="number"
                     step="any"
-                    value={vital[idx]}
-                    onChange={(e) => {
-                      const next = [...vital];
-                      next[idx] = e.target.value;
-                      setVital(next);
-                    }}
+                    placeholder="VD: 1.7"
+                    value={activeFrame.focusValue}
+                    onChange={(e) =>
+                      updateActiveFrame((prev) => ({ ...prev, focusValue: e.target.value }))
+                    }
                   />
                 </label>
-              )
-            )}
-          </div>
-          <div className="filters" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
-            {TESTS.slice(0, 6).map((t, idx) => (
-              <label key={t}>
-                {t} ({UNITS[idx]})
-                <input
-                  type="number"
-                  step="any"
-                  value={labs[idx]}
-                  onChange={(e) => {
-                    const next = [...labs];
-                    next[idx] = e.target.value;
-                    setLabs(next);
-                  }}
-                />
-              </label>
-            ))}
-          </div>
+              </div>
 
-          <div className="between">
-            <b style={{ fontSize: 13 }}>Thuốc đang dùng</b>
-            <button
-              type="button"
-              className="compact"
-              onClick={() => setMeds((prev) => [...prev, emptyMed()])}
-            >
-              <Icon id={10} size={14} /> Thêm thuốc
-            </button>
-          </div>
-          <datalist id="pm-drugs">
-            {(pharmacyMeta?.activeIngredients || []).map((d) => (
-              <option key={d} value={d} />
-            ))}
-          </datalist>
-          <div className="stack" style={{ gap: 8 }}>
-            {meds.map((m, idx) => (
-              <div key={idx} className="row wrap" style={{ alignItems: 'center' }}>
-                <input
-                  list="pm-drugs"
-                  style={{ flex: '1.3 1 150px' }}
-                  placeholder="Hoạt chất"
-                  value={m.drug}
-                  onChange={(e) =>
-                    setMeds((prev) =>
-                      prev.map((row, i) => (i === idx ? { ...row, drug: e.target.value } : row))
-                    )
-                  }
-                />
-                <input
-                  style={{ flex: '1 1 110px' }}
-                  placeholder="Liều (5 mg)"
-                  value={m.dose}
-                  onChange={(e) =>
-                    setMeds((prev) =>
-                      prev.map((row, i) => (i === idx ? { ...row, dose: e.target.value } : row))
-                    )
-                  }
-                />
-                <select
-                  style={{ flex: '1 1 120px' }}
-                  value={m.route}
-                  onChange={(e) =>
-                    setMeds((prev) =>
-                      prev.map((row, i) => (i === idx ? { ...row, route: e.target.value } : row))
-                    )
-                  }
-                >
-                  {ROUTES.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  style={{ flex: '1.2 1 130px' }}
-                  placeholder="Cách dùng"
-                  value={m.freq}
-                  onChange={(e) =>
-                    setMeds((prev) =>
-                      prev.map((row, i) => (i === idx ? { ...row, freq: e.target.value } : row))
-                    )
-                  }
-                />
+              <div className="tw">
+                <label>
+                  Diễn biến lâm sàng tại mốc này
+                  <textarea
+                    rows={2}
+                    value={activeFrame.evalText}
+                    onChange={(e) =>
+                      updateActiveFrame((prev) => ({ ...prev, evalText: e.target.value }))
+                    }
+                  />
+                </label>
+                <label>
+                  Y lệnh &amp; kế hoạch xử trí
+                  <textarea
+                    rows={2}
+                    value={activeFrame.plan}
+                    onChange={(e) =>
+                      updateActiveFrame((prev) => ({ ...prev, plan: e.target.value }))
+                    }
+                  />
+                </label>
+              </div>
+
+              <div className="between">
+                <b style={{ fontSize: 13 }}>Đơn thuốc tại mốc {activeFrameIdx + 1}</b>
                 <button
                   type="button"
-                  className="link danger"
-                  aria-label="Xóa thuốc"
-                  onClick={() => setMeds((prev) => prev.filter((_, i) => i !== idx))}
+                  className="compact"
+                  onClick={() =>
+                    updateActiveFrame((prev) => ({ ...prev, meds: [...prev.meds, emptyMed()] }))
+                  }
                 >
-                  <Icon id={19} size={16} />
+                  <Icon id={10} size={14} /> Thêm thuốc
                 </button>
               </div>
-            ))}
-          </div>
+              <div className="stack" style={{ gap: 8 }}>
+                {activeFrame.meds.map((m, mIdx) => (
+                  <div key={mIdx} className="row wrap" style={{ alignItems: 'center' }}>
+                    <input
+                      list="pm-drugs"
+                      style={{ flex: '1.3 1 150px' }}
+                      placeholder="Hoạt chất"
+                      value={m.drug}
+                      onChange={(e) =>
+                        updateActiveFrame((prev) => ({
+                          ...prev,
+                          meds: prev.meds.map((row, i) =>
+                            i === mIdx ? { ...row, drug: e.target.value } : row
+                          ),
+                        }))
+                      }
+                    />
+                    <input
+                      style={{ flex: '1 1 110px' }}
+                      placeholder="Liều (2 mg)"
+                      value={m.dose}
+                      onChange={(e) =>
+                        updateActiveFrame((prev) => ({
+                          ...prev,
+                          meds: prev.meds.map((row, i) =>
+                            i === mIdx ? { ...row, dose: e.target.value } : row
+                          ),
+                        }))
+                      }
+                    />
+                    <select
+                      style={{ flex: '1 1 120px' }}
+                      value={m.route}
+                      onChange={(e) =>
+                        updateActiveFrame((prev) => ({
+                          ...prev,
+                          meds: prev.meds.map((row, i) =>
+                            i === mIdx ? { ...row, route: e.target.value } : row
+                          ),
+                        }))
+                      }
+                    >
+                      {ROUTES.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      style={{ flex: '1.2 1 130px' }}
+                      placeholder="Cách dùng"
+                      value={m.freq}
+                      onChange={(e) =>
+                        updateActiveFrame((prev) => ({
+                          ...prev,
+                          meds: prev.meds.map((row, i) =>
+                            i === mIdx ? { ...row, freq: e.target.value } : row
+                          ),
+                        }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="link danger"
+                      aria-label="Xóa thuốc"
+                      onClick={() =>
+                        updateActiveFrame((prev) => ({
+                          ...prev,
+                          meds: prev.meds.filter((_, i) => i !== mIdx),
+                        }))
+                      }
+                    >
+                      <Icon id={19} size={16} />
+                    </button>
+                  </div>
+                ))}
+              </div>
 
-          <h3 className="split">3. Đề bài &amp; đáp án gợi ý đi kèm</h3>
-          <div className="tw">
+              <label>
+                Thuốc ngừng tại mốc này (ngăn cách bằng dấu phẩy)
+                <input
+                  placeholder="VD: Aspirin, Ibuprofen"
+                  value={activeFrame.stoppedMedsText}
+                  onChange={(e) =>
+                    updateActiveFrame((prev) => ({ ...prev, stoppedMedsText: e.target.value }))
+                  }
+                />
+              </label>
+            </div>
+          )}
+
+          {/* PART 3: PACS */}
+          <h3 className="split">3. Hình ảnh PACS (tải ảnh thật lên Supabase Storage)</h3>
+          <label
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            <input
+              type="checkbox"
+              style={{ width: 'auto' }}
+              checked={hasPacs}
+              onChange={(e) => setHasPacs(e.target.checked)}
+            />
+            Ca bệnh có phim PACS
+          </label>
+
+          {hasPacs && (
+            <div className="tw">
+              <div className="stack" style={{ gap: 10 }}>
+                <label>
+                  Tải ảnh phim từ máy (JPG / PNG / WEBP, tối đa 5 MB)
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={uploadingPacs}
+                    onChange={handlePacsFileChange}
+                  />
+                </label>
+                <label>
+                  Hoặc dán đường dẫn ảnh PACS
+                  <input
+                    placeholder="https://... (để trống nếu dùng sơ đồ minh họa)"
+                    value={pacsImageUrl}
+                    onChange={(e) => setPacsImageUrl(e.target.value)}
+                  />
+                </label>
+                {pacsImageUrl && (
+                  <div className="row wrap">
+                    <button
+                      type="button"
+                      className="compact danger-btn"
+                      onClick={() => setPacsImageUrl('')}
+                    >
+                      Gỡ ảnh đã tải
+                    </button>
+                  </div>
+                )}
+                <label>
+                  Kết quả đọc phim
+                  <textarea
+                    rows={3}
+                    placeholder="VD: Đám mờ thùy dưới phổi trái..."
+                    value={pacsFinding}
+                    onChange={(e) => setPacsFinding(e.target.value)}
+                  />
+                </label>
+              </div>
+
+              <div
+                style={{
+                  background: '#10212b',
+                  borderRadius: 10,
+                  minHeight: 190,
+                  display: 'grid',
+                  placeItems: 'center',
+                  padding: 10,
+                  color: '#bdd0d6',
+                  fontSize: 13,
+                }}
+              >
+                {uploadingPacs ? (
+                  'Đang tải ảnh lên Supabase Storage...'
+                ) : pacsImageUrl ? (
+                  <img
+                    src={pacsImageUrl}
+                    alt="Xem trước ảnh PACS"
+                    style={{ maxWidth: '100%', maxHeight: 220, objectFit: 'contain' }}
+                  />
+                ) : (
+                  'Chưa tải ảnh riêng — hệ thống sẽ hiển thị sơ đồ X-quang minh họa.'
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* PART 4: Exercise */}
+          <h3 className="split">4. Đề bài &amp; đáp án gợi ý đi kèm</h3>
+          <div className="filters" style={{ gridTemplateColumns: '1.5fr 1fr 1fr' }}>
             <label>
               Tiêu đề bài tập
               <input
-                placeholder="VD: Đánh giá phác đồ hạ áp ở bệnh nhân ĐTĐ"
+                placeholder="VD: Đánh giá phác đồ hạ áp"
                 value={exTitle}
                 onChange={(e) => setExTitle(e.target.value)}
               />
             </label>
             <label>
-              Thuốc kiểm thử CDSS (tùy chọn)
+              Thuốc kiểm thử CDSS
               <input
                 list="pm-drugs"
                 placeholder="VD: Ibuprofen"
                 value={exDemoDrug}
                 onChange={(e) => setExDemoDrug(e.target.value)}
+              />
+            </label>
+            <label>
+              Ghi chú nguồn tham khảo
+              <input
+                placeholder="VD: Bảng 3.10 / DailyMed"
+                value={exSourceNote}
+                onChange={(e) => setExSourceNote(e.target.value)}
               />
             </label>
           </div>
@@ -598,20 +1052,20 @@ export const PatientManagerPage: React.FC = () => {
             />
           </label>
           <label>
-            Đáp án / gợi ý tự đánh giá (chỉ hiện cho giảng viên và SV sau khi nộp)
+            Đáp án / gợi ý chấm điểm (chỉ hiện cho giảng viên và SV sau khi nộp)
             <textarea
               rows={3}
-              placeholder="Ghi đáp án tham khảo để giảng viên đối chiếu khi chấm..."
+              placeholder="Ghi đáp án tham khảo..."
               value={exHint}
               onChange={(e) => setExHint(e.target.value)}
             />
           </label>
 
-          <button type="submit" className="primary" disabled={busy}>
+          <button type="submit" className="primary" disabled={busy || uploadingPacs}>
             {busy
               ? 'Đang lưu...'
               : editingCode
-              ? 'Lưu thay đổi bệnh án'
+              ? 'Lưu toàn bộ thay đổi bệnh án'
               : 'Tạo bệnh án & bài tập'}
           </button>
         </form>

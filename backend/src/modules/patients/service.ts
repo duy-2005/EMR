@@ -1,4 +1,6 @@
+import crypto from 'node:crypto';
 import { z } from 'zod';
+import { getSupabaseAdmin } from '../../config/supabase';
 import {
   computeLabResults,
   formatDateVi,
@@ -12,6 +14,7 @@ import { buildEffectivePatientState } from '../../shared/effective-state';
 import { AppError } from '../../shared/local-repository';
 import { EmrRepository } from '../../shared/repository';
 import {
+  ClinicalFrame,
   CreatePatientCaseInput,
   MedTuple,
   PatientFilterParams,
@@ -25,6 +28,27 @@ const medTupleSchema = z.tuple([
   z.string(),
   z.string(),
 ]);
+
+const clinicalFrameSchema = z.object({
+  frameIndex: z.number().int().min(0).max(20).optional().default(0),
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Ngày mốc phải theo định dạng YYYY-MM-DD'),
+  hoursOffset: z.number().min(0).optional().default(0),
+  sampleTime: z.string().max(10).optional().default('08:00'),
+  reportedTime: z.string().max(10).optional().default('08:45'),
+  visitTime: z.string().max(10).optional().default('09:00'),
+  vital: z.array(z.number().min(0)).length(5),
+  labs: z.array(z.number().min(0).nullable()).length(6),
+  focusValue: z.number().nullable().optional().default(null),
+  meds: z.array(medTupleSchema).optional().default([]),
+  stoppedMeds: z.array(z.string()).optional().default([]),
+  evalText: z.string().max(3000).optional().default(''),
+  plan: z.string().max(3000).optional().default(''),
+});
+
+export const pacsUploadSchema = z.object({
+  contentType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+  base64: z.string().min(10, 'Thiếu dữ liệu ảnh'),
+});
 
 const exerciseInputSchema = z.object({
   title: z.string().min(1, 'Vui lòng nhập tiêu đề bài tập').max(240),
@@ -62,6 +86,8 @@ export const createPatientSchema = z.object({
   defaultVital: z.array(z.number().min(0)).length(5).optional(),
   hasPacs: z.boolean().optional().default(false),
   pacsFinding: z.string().max(500).nullable().optional(),
+  pacsImageUrl: z.string().max(8_000_000).nullable().optional(),
+  frames: z.array(clinicalFrameSchema).max(20).optional(),
   exercise: exerciseInputSchema.optional(),
 });
 
@@ -178,6 +204,7 @@ export function createPatientsService(repo: EmrRepository) {
       return repo.createPatientCase({
         ...input,
         defaultMeds: input.defaultMeds as MedTuple[] | undefined,
+        frames: input.frames as ClinicalFrame[] | undefined,
       } as CreatePatientCaseInput);
     },
 
@@ -185,9 +212,50 @@ export function createPatientsService(repo: EmrRepository) {
       const updated = await repo.updatePatientCase(code, {
         ...patch,
         defaultMeds: patch.defaultMeds as MedTuple[] | undefined,
+        frames: patch.frames as ClinicalFrame[] | undefined,
       } as UpdatePatientCaseInput);
       if (!updated) throw new AppError(404, `Không tìm thấy bệnh án ${code}.`);
       return updated;
+    },
+
+    async uploadPacsImage(input: z.infer<typeof pacsUploadSchema>) {
+      const buffer = Buffer.from(input.base64, 'base64');
+      if (!buffer.length || buffer.length > 5 * 1024 * 1024) {
+        throw new AppError(400, 'Ảnh PACS phải có dung lượng từ 1 byte đến tối đa 5 MB.');
+      }
+
+      if (repo.mode !== 'supabase') {
+        return { url: `data:${input.contentType};base64,${input.base64}` };
+      }
+
+      const ext =
+        input.contentType === 'image/png'
+          ? 'png'
+          : input.contentType === 'image/webp'
+          ? 'webp'
+          : 'jpg';
+      const bucket = 'pacs-images';
+      const admin = getSupabaseAdmin();
+
+      // Auto-create public bucket if missing
+      const { data: buckets } = await admin.storage.listBuckets();
+      if (!buckets?.some((b) => b.name === bucket)) {
+        const created = await admin.storage.createBucket(bucket, { public: true });
+        if (created.error && !created.error.message.toLowerCase().includes('already')) {
+          throw new AppError(500, `Không thể tạo kho ảnh PACS: ${created.error.message}`);
+        }
+      }
+
+      const objectPath = `pacs/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${ext}`;
+      const uploadRes = await admin.storage.from(bucket).upload(objectPath, buffer, {
+        contentType: input.contentType,
+        upsert: false,
+      });
+      if (uploadRes.error) {
+        throw new AppError(500, `Tải ảnh PACS lên Supabase thất bại: ${uploadRes.error.message}`);
+      }
+      const { data } = admin.storage.from(bucket).getPublicUrl(objectPath);
+      return { url: data.publicUrl };
     },
 
     async remove(code: string) {

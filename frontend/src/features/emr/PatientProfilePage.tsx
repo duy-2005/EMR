@@ -167,7 +167,7 @@ export const PatientProfilePage: React.FC = () => {
         </div>
         {visibleFrames.map((frame, j) => {
           const prevMeds = visibleFrames[j - 1]?.meds || [];
-          const isDischarge = j === 3 && Boolean(effective.dischargeDate);
+          const isDischarge = j === visibleFrames.length - 1 && Boolean(effective.dischargeDate);
           return (
             <section key={frame.frameIndex} className="visit4">
               <div className="between wrap">

@@ -12,6 +12,7 @@ export function createPatientsRouter(repo: EmrRepository, requireAuth: RequestHa
 
   router.use(requireAuth);
   router.get('/export.csv', ctrl.exportCsv);
+  router.post('/pacs-upload', staffOnly, ctrl.uploadPacs);
   router.get('/', ctrl.list);
   router.get('/:code', ctrl.getByCode);
   router.post('/', staffOnly, ctrl.create);
