@@ -3,6 +3,7 @@ import { DataTable } from '../../components/DataTable';
 import { ModalDialog } from '../../components/ModalDialog';
 import { useApp } from '../../context/AppContext';
 import { apiRequest } from '../../lib/api';
+import { MODES } from '../../lib/constants';
 import { ExerciseSubmission } from '../../types';
 
 interface StatsData {
@@ -142,21 +143,33 @@ export const InstructorDashboardPage: React.FC = () => {
 
         <DataTable
           caption="Danh sách bài nộp của sinh viên"
-          headers={['Sinh viên', 'Lớp', 'Ca bài tập', 'Trạng thái', 'Điểm', '']}
-          minWidth={780}
+          headers={['Sinh viên', 'Lớp', 'Ca bài tập', 'Thời gian nộp / sửa', 'Trạng thái', 'Điểm', '']}
+          minWidth={860}
         >
           {submissions.map((sub) => (
             <tr key={sub.id}>
               <td>
                 <b>{sub.studentName}</b>
-                <small>
-                  {sub.studentCode || '—'} · {sub.userEmail || ''}
-                </small>
+                <small>{sub.studentCode || '—'}</small>
               </td>
               <td>{sub.className || '—'}</td>
               <td>
                 <b>{sub.patientCode}</b>
                 <small>{sub.exerciseTitle || ''}</small>
+              </td>
+              <td>
+                {sub.submittedAt ? (
+                  <>
+                    <b>{new Date(sub.submittedAt).toLocaleString('vi-VN')}</b>
+                    {sub.snapshot?.lastEditedAt && (
+                      <small>
+                        Chỉnh cuối: {new Date(sub.snapshot.lastEditedAt).toLocaleString('vi-VN')}
+                      </small>
+                    )}
+                  </>
+                ) : (
+                  <small>Nháp · {new Date(sub.updatedAt).toLocaleString('vi-VN')}</small>
+                )}
               </td>
               <td>
                 <span
@@ -185,7 +198,7 @@ export const InstructorDashboardPage: React.FC = () => {
           ))}
           {!submissions.length && (
             <tr>
-              <td colSpan={6} className="muted">
+              <td colSpan={7} className="muted">
                 Chưa có bài nộp nào phù hợp bộ lọc.
               </td>
             </tr>
@@ -201,18 +214,119 @@ export const InstructorDashboardPage: React.FC = () => {
             : ''
         }
         onClose={() => setGradingItem(null)}
+        width="min(860px, 96vw)"
       >
         {gradingItem && (
           <form className="stack" onSubmit={handleSaveGrade}>
-            <div className="note">
+            <div className="note stack" style={{ gap: 4 }}>
               <b>{gradingItem.exerciseTitle}</b>
-              <small style={{ marginTop: 4 }}>
-                Mã SV: {gradingItem.studentCode || '—'} · Nộp lúc:{' '}
+              <small>
+                Mã SV: {gradingItem.studentCode || '—'}
+                {gradingItem.className ? ` · Lớp: ${gradingItem.className}` : ''} · Nộp bài:{' '}
                 {gradingItem.submittedAt
                   ? new Date(gradingItem.submittedAt).toLocaleString('vi-VN')
                   : 'Đang lưu nháp'}
               </small>
+              <small>
+                Lần chỉnh hồ sơ gần nhất:{' '}
+                {gradingItem.snapshot?.lastEditedAt
+                  ? new Date(gradingItem.snapshot.lastEditedAt).toLocaleString('vi-VN')
+                  : 'Không chỉnh sửa hồ sơ'}
+                {' · '}Cập nhật bài làm: {new Date(gradingItem.updatedAt).toLocaleString('vi-VN')}
+              </small>
             </div>
+
+            {gradingItem.snapshot && (
+              <details open>
+                <summary style={{ cursor: 'pointer', fontWeight: 700, color: 'var(--g)' }}>
+                  Thao tác, đơn thuốc &amp; lịch sử chỉnh sửa của sinh viên
+                </summary>
+                <div
+                  className="stack"
+                  style={{
+                    marginTop: 8,
+                    background: '#f7faf9',
+                    border: '1px solid var(--line)',
+                    borderRadius: 10,
+                    padding: 12,
+                    gap: 10,
+                    fontSize: 13,
+                  }}
+                >
+                  <div>
+                    <small style={{ fontWeight: 700 }}>Mốc &amp; đơn thuốc tại thời điểm nộp</small>
+                    <div>
+                      <b>{gradingItem.snapshot.when}</b>
+                    </div>
+                    <div style={{ marginTop: 4 }}>{gradingItem.snapshot.meds}</div>
+                    <small style={{ marginTop: 4 }}>LIS: {gradingItem.snapshot.labs}</small>
+                  </div>
+
+                  <div>
+                    <small style={{ fontWeight: 700 }}>
+                      Nhật ký thao tác &amp; chỉnh sửa ({gradingItem.snapshot.practiceActions?.length || 0})
+                    </small>
+                    {gradingItem.snapshot.practiceActions?.length ? (
+                      <div className="stack" style={{ gap: 6, marginTop: 4 }}>
+                        {gradingItem.snapshot.practiceActions.map((act, i) => (
+                          <div
+                            key={i}
+                            style={{
+                              background: 'white',
+                              border: '1px solid var(--line)',
+                              borderRadius: 7,
+                              padding: '6px 10px',
+                            }}
+                          >
+                            <small>{act.time}</small>
+                            <div>
+                              <b>{act.action}:</b> {act.detail}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="muted">Sinh viên chưa chỉnh sửa hồ sơ / đơn thuốc trên ca này.</div>
+                    )}
+                  </div>
+
+                  <div>
+                    <small style={{ fontWeight: 700 }}>
+                      Cảnh báo CDSS đã gặp trên ca này ({gradingItem.snapshot.cdssEvents?.length || 0})
+                    </small>
+                    {gradingItem.snapshot.cdssEvents?.length ? (
+                      <div className="stack" style={{ gap: 6, marginTop: 4 }}>
+                        {gradingItem.snapshot.cdssEvents.map((ev, i) => (
+                          <div
+                            key={i}
+                            style={{
+                              background: 'white',
+                              border: '1px solid var(--line)',
+                              borderRadius: 7,
+                              padding: '6px 10px',
+                            }}
+                          >
+                            <div className="between wrap">
+                              <span>
+                                <span className={`pill s${ev.mode}`}>{MODES[ev.mode] || 'CDSS'}</span>{' '}
+                                <b>{ev.drug}</b> · {ev.orderSummary}
+                              </span>
+                              <small>{ev.time}</small>
+                            </div>
+                            <small style={{ marginTop: 2 }}>
+                              Phản hồi: <b>{ev.action}</b>
+                              {ev.reason ? ` — Lý do: ${ev.reason}` : ''}
+                            </small>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="muted">Chưa có lượt cảnh báo CDSS nào trên ca này.</div>
+                    )}
+                  </div>
+                </div>
+              </details>
+            )}
 
             <div>
               <small style={{ fontWeight: 700, marginBottom: 4 }}>Câu trả lời của sinh viên</small>

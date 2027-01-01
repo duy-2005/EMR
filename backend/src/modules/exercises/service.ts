@@ -155,7 +155,10 @@ export function createExercisesService(repo: EmrRepository) {
         throw new AppError(404, `Không tìm thấy bài tập cho ca ${patientCode}.`);
       }
 
-      const practiceState = await repo.getPracticeState(user.id, patient.id);
+      const [practiceState, userCdssLogs] = await Promise.all([
+        repo.getPracticeState(user.id, patient.id),
+        repo.getCdssLogs({ userId: user.id }),
+      ]);
       const eff = buildEffectivePatientState(patient, practiceState);
       const latestFrame = eff.visibleFrames[eff.visibleFrames.length - 1];
       const when = `${eff.effective.isPractice ? 'Bản thực hành' : 'Hồ sơ chính'} · ${formatDateVi(latestFrame.day)} · ${latestFrame.visitTime}`;
@@ -184,6 +187,24 @@ export function createExercisesService(repo: EmrRepository) {
         labParts.push(`${patient.focusMetric} ${latestFrame.focusValue} ${patient.focusUnit}`);
       }
 
+      const practiceActions = eff.effective.notes.map((n) => ({
+        time: n.t,
+        action: n.a || 'Thao tác y lệnh',
+        detail: n.b || '—',
+      }));
+
+      const cdssEvents = userCdssLogs
+        .filter((log) => log.patientCode === patient.code)
+        .slice(0, 50)
+        .map((log) => ({
+          time: new Date(log.createdAt).toLocaleString('vi-VN'),
+          orderSummary: log.orderSummary,
+          drug: log.ruleSnapshot.drug,
+          mode: log.ruleSnapshot.mode,
+          action: log.action,
+          reason: log.reason,
+        }));
+
       const snapshot: ExerciseSnapshot = {
         student: studentName,
         code: studentCode,
@@ -209,6 +230,10 @@ export function createExercisesService(repo: EmrRepository) {
         meds: medsText,
         vital: vitalText,
         labs: labParts.join(' · '),
+        submittedAt: nowIso,
+        lastEditedAt: practiceState?.updatedAt ?? null,
+        practiceActions,
+        cdssEvents,
       };
 
       const submission = await repo.upsertSubmission({

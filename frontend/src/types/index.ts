@@ -255,6 +255,17 @@ export interface ExerciseSnapshot {
   meds: string;
   vital: string;
   labs: string;
+  submittedAt?: string;
+  lastEditedAt?: string | null;
+  practiceActions?: Array<{ time: string; action: string; detail: string }>;
+  cdssEvents?: Array<{
+    time: string;
+    orderSummary: string;
+    drug: string;
+    mode: number;
+    action: string;
+    reason: string;
+  }>;
 }
 
 export interface ExerciseSubmission {

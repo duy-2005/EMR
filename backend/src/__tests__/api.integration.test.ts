@@ -153,6 +153,10 @@ describe('EMR-HUP API integration', () => {
       });
     expect(submitted.status).toBe(200);
     expect(submitted.body.selfAssessmentHint).toBeTruthy();
+    expect(submitted.body.submission.snapshot.submittedAt).toBeTruthy();
+    expect(submitted.body.submission.snapshot.lastEditedAt).toBeTruthy();
+    expect(submitted.body.submission.snapshot.practiceActions.length).toBeGreaterThanOrEqual(1);
+    expect(submitted.body.submission.snapshot.cdssEvents.length).toBeGreaterThanOrEqual(1);
     const submissionId = submitted.body.submission.id;
 
     // 11. Login as lecturer and grade submission

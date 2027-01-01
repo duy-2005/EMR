@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { formatDateVi, TESTS, UNITS } from '../../shared/clinical-math';
 import { buildEffectivePatientState } from '../../shared/effective-state';
 import { AppError } from '../../shared/local-repository';
 import { EmrRepository } from '../../shared/repository';
@@ -77,7 +78,13 @@ export function createPracticeService(repo: EmrRepository) {
         meds: structuredClone(frame.meds),
         labs: frame.labs.slice(),
         vital: frame.vital.slice(),
-        notes: [],
+        notes: [
+          {
+            a: 'Mở bản thực hành',
+            b: `Chọn mốc ${frameIndex + 1} (${formatDateVi(frame.day)} · ${frame.visitTime})`,
+            t: `${new Date().toLocaleString('vi-VN')} · ${user.fullName}`,
+          },
+        ],
         updatedAt: new Date().toISOString(),
       };
       const saved = await repo.upsertPracticeState(state);
@@ -116,6 +123,16 @@ export function createPracticeService(repo: EmrRepository) {
         allergies: patch.allergies.trim(),
         dx: patch.dx.trim(),
       };
+      state.notes.unshift({
+        a: 'Chỉnh sửa hồ sơ',
+        b: [
+          `${patch.sex}, ${patch.age} tuổi, ${patch.weight} kg, ${patch.height} cm`,
+          patch.pregnancyWeek ? `Thai ${patch.pregnancyWeek} tuần` : 'Không mang thai',
+          `Dị ứng: ${patch.allergies.trim() || 'Không'}`,
+          `Chẩn đoán: ${patch.dx.trim()}`,
+        ].join(' · '),
+        t: `${new Date().toLocaleString('vi-VN')} · ${user.fullName}`,
+      });
       const saved = await repo.upsertPracticeState(state);
       return buildEffectivePatientState(patient, saved);
     },
@@ -127,6 +144,15 @@ export function createPracticeService(repo: EmrRepository) {
       const patient = await requirePatient(patientCode);
       const state = await ensureMutableState(user, patientCode);
       state.labs = labs.slice(0, 6);
+      const labSummary = state.labs
+        .map((v, i) => (v == null ? '' : `${TESTS[i]} ${v} ${UNITS[i]}`))
+        .filter(Boolean)
+        .join(' · ');
+      state.notes.unshift({
+        a: 'Chỉnh sửa xét nghiệm LIS',
+        b: labSummary || 'Xóa các chỉ số LIS',
+        t: `${new Date().toLocaleString('vi-VN')} · ${user.fullName}`,
+      });
       const saved = await repo.upsertPracticeState(state);
       return buildEffectivePatientState(patient, saved);
     },
