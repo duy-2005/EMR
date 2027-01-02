@@ -42,7 +42,7 @@ export const PatientBanner: React.FC<{ title?: string }> = ({ title }) => {
   return (
     <>
       <div className="between wrap">
-        <h1>{title || 'Bệnh án bệnh nhân'}</h1>
+        <h1>{title || 'Bệnh án tóm tắt'}</h1>
         <div className="row wrap">
           <button type="button" onClick={() => setPickerOpen(true)}>
             <Icon id={1} size={17} />

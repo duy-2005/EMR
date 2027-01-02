@@ -33,7 +33,7 @@ export const PatientOverviewPage: React.FC = () => {
 
   return (
     <>
-      <PatientBanner title="Bệnh án bệnh nhân" />
+      <PatientBanner title="Bệnh án tóm tắt" />
 
       <div className="stats">
         {VIT_NAMES.map((name, idx) => (

@@ -12,7 +12,7 @@ interface NavItem {
 }
 
 const PAGE_TITLES: Record<string, string> = {
-  '/': 'Bệnh án bệnh nhân',
+  '/': 'Bệnh án tóm tắt',
   '/patients': 'Danh sách bệnh nhân',
   '/profile': 'Hồ sơ bệnh án',
   '/treatment': 'Kê đơn & điều trị',
@@ -105,7 +105,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         { to: '/inventory', label: 'Kho thuốc', icon: 3 },
       ]
     : [
-        { to: '/', label: 'Bệnh án bệnh nhân', icon: 0 },
+        { to: '/', label: 'Bệnh án tóm tắt', icon: 0 },
         { to: '/patients', label: 'Danh sách bệnh nhân', icon: 1 },
         { to: '/profile', label: 'Hồ sơ bệnh án', icon: 2 },
         { to: '/treatment', label: 'Kê đơn & điều trị', icon: 3 },
