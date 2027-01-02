@@ -241,20 +241,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
           <div className="row wrap" style={{ gap: 8 }}>
             <div
-              className="row"
-              style={{
-                background: '#eff5f3',
-                padding: 3,
-                borderRadius: 9,
-                gap: 3,
-              }}
+              className="row role-segment"
               role="group"
               aria-label="Chọn chế độ làm việc"
             >
               <button
                 type="button"
-                className={`compact ${role === 'student' ? 'primary' : ''}`}
-                style={role === 'student' ? undefined : { border: 'none', background: 'transparent' }}
+                className={`compact role-seg-btn ${role === 'student' ? 'active' : ''}`}
                 disabled={switching || !user}
                 onClick={() => handleSwitch('student')}
               >
@@ -262,8 +255,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </button>
               <button
                 type="button"
-                className={`compact ${role === 'pharmacist' ? 'primary' : ''}`}
-                style={role === 'pharmacist' ? undefined : { border: 'none', background: 'transparent' }}
+                className={`compact role-seg-btn ${role === 'pharmacist' ? 'active' : ''}`}
                 disabled={switching || !user}
                 onClick={() => handleSwitch('pharmacist')}
               >
@@ -286,7 +278,7 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             ) : (
               <button
                 type="button"
-                className="compact"
+                className="compact lecturer-btn"
                 disabled={switching}
                 onClick={() => {
                   setLecError('');
@@ -300,7 +292,9 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
           </div>
         </header>
 
-        <article className="content stack">{children}</article>
+        <article key={location.pathname} className="content stack page-stage">
+          {children}
+        </article>
       </main>
 
       <ModalDialog

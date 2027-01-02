@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { frameLabel } from '../lib/constants';
 import { ClinicalFrame } from '../types';
 
@@ -15,6 +15,7 @@ export const SvgChart: React.FC<SvgChartProps> = ({
   colors,
   mini = false,
 }) => {
+  const gradPrefix = useId().replace(/:/g, '');
   const all = series.flat().filter((v): v is number => v != null && !Number.isNaN(v));
   if (!all.length) {
     return <small>Chưa có kết quả tại các mốc đã chọn.</small>;
@@ -86,22 +87,61 @@ export const SvgChart: React.FC<SvgChartProps> = ({
           );
         })}
 
+      <defs>
+        {series.map((_, n) => {
+          const color = colors[n] || colors[0];
+          return (
+            <linearGradient key={n} id={`${gradPrefix}-area-${n}`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={color} stopOpacity={mini ? 0.22 : 0.14} />
+              <stop offset="100%" stopColor={color} stopOpacity="0" />
+            </linearGradient>
+          );
+        })}
+      </defs>
+
       {series.map((vals, n) => {
         const color = colors[n] || colors[0];
         let pathD = '';
+        const baselineY = H - B;
+        const areaSegments: string[] = [];
+        let segPoints: Array<{ x: number; y: number }> = [];
+
+        const flushSegment = () => {
+          if (segPoints.length >= 2) {
+            const first = segPoints[0];
+            const last = segPoints[segPoints.length - 1];
+            const line = segPoints
+              .map((pt, idx) => `${idx === 0 ? 'M' : 'L'}${pt.x} ${pt.y}`)
+              .join(' ');
+            areaSegments.push(`${line} L${last.x} ${baselineY} L${first.x} ${baselineY} Z`);
+          }
+          segPoints = [];
+        };
+
         vals.forEach((v, i) => {
-          if (v == null) return;
+          if (v == null) {
+            flushSegment();
+            return;
+          }
           const x = X(i);
           const y = Y(v);
           pathD += `${i > 0 && vals[i - 1] != null ? ' L' : ' M'}${x} ${y}`;
+          segPoints.push({ x, y });
         });
+        flushSegment();
+
         return (
           <g key={n}>
+            {n === 0 &&
+              areaSegments.map((segD, sIdx) => (
+                <path key={sIdx} d={segD} fill={`url(#${gradPrefix}-area-0)`} />
+              ))}
             <path
               d={pathD}
               fill="none"
               stroke={color}
-              strokeWidth={mini ? 2 : 3}
+              strokeWidth={mini ? 2.2 : 3}
+              strokeLinecap="round"
               strokeLinejoin="round"
             />
             {vals.map((v, i) => {
@@ -113,21 +153,21 @@ export const SvgChart: React.FC<SvgChartProps> = ({
                   <circle
                     cx={x}
                     cy={y}
-                    r={mini ? 2.6 : 5}
+                    r={mini ? 2.7 : 5}
                     fill={color}
                     stroke="white"
-                    strokeWidth={1.5}
+                    strokeWidth={mini ? 1.5 : 2}
                   >
                     <title>{`${frameLabel(frames[i].day, frames[i].sampleTime)} · ${v}`}</title>
                   </circle>
                   {!mini && (
                     <text
                       x={x}
-                      y={y + (n ? 18 : -10)}
+                      y={y + (n ? 18 : -11)}
                       textAnchor="middle"
                       fill={color}
-                      fontWeight="bold"
-                      fontSize="13"
+                      fontWeight="700"
+                      fontSize="12.5"
                     >
                       {v}
                     </text>
