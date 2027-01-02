@@ -320,7 +320,7 @@ export const PatientListPage: React.FC = () => {
           ) : items.length ? (
             items.map((item) => (
               <tr key={item.code}>
-                <td>
+                <td style={{ whiteSpace: 'nowrap' }}>
                   <b>{item.code}</b>
                 </td>
                 <td>
