@@ -66,14 +66,12 @@ const AppRoutes: React.FC = () => {
     );
   }
 
-  const isStudentMode = user.role === 'student';
-
   return (
     <>
       <AppShell>
         <Routes>
-          <Route path="/" element={isStudentMode ? <PatientListPage /> : <PatientOverviewPage />} />
-          <Route path="/overview" element={<PatientOverviewPage />} />
+          <Route path="/" element={<PatientOverviewPage />} />
+          <Route path="/overview" element={<Navigate to="/" replace />} />
           <Route path="/patients" element={<PatientListPage />} />
           <Route path="/profile" element={<PatientProfilePage />} />
           <Route path="/treatment" element={<TreatmentPage />} />

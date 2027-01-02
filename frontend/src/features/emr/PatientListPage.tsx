@@ -3,13 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { DataTable } from '../../components/DataTable';
 import { Icon } from '../../components/Icons';
 import { useApp } from '../../context/AppContext';
-import { useAuth } from '../../context/AuthContext';
 import { apiRequest, downloadCsv } from '../../lib/api';
 import { formatDate, TESTS, UNITS } from '../../lib/constants';
 import { PatientListItem } from '../../types';
 
 export const PatientListPage: React.FC = () => {
-  const { user } = useAuth();
   const { setPatientCode, toast } = useApp();
   const navigate = useNavigate();
 
@@ -348,19 +346,13 @@ export const PatientListPage: React.FC = () => {
                 <td>
                   <button
                     type="button"
-                    className={user?.role === 'student' ? 'compact primary' : 'link'}
+                    className="link"
                     onClick={() => {
                       setPatientCode(item.code);
-                      navigate(user?.role === 'student' ? '/overview' : '/');
+                      navigate('/');
                     }}
                   >
-                    {user?.role === 'student' ? (
-                      <>
-                        Mở ca <Icon id={17} size={14} />
-                      </>
-                    ) : (
-                      'Xem'
-                    )}
+                    Xem
                   </button>
                 </td>
               </tr>
