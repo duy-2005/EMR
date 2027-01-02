@@ -93,6 +93,7 @@ export const PatientManagerPage: React.FC = () => {
   const [height, setHeight] = useState('165');
   const [ward, setWard] = useState('Nội tim mạch');
   const [pregnancyWeek, setPregnancyWeek] = useState('');
+  const [treatmentStatus, setTreatmentStatus] = useState<'active' | 'discharged'>('active');
   const [admitDate, setAdmitDate] = useState(new Date().toISOString().slice(0, 10));
   const [dischargeDate, setDischargeDate] = useState('');
   const [allergies, setAllergies] = useState('');
@@ -145,6 +146,7 @@ export const PatientManagerPage: React.FC = () => {
     setHeight('165');
     setWard('Nội tim mạch');
     setPregnancyWeek('');
+    setTreatmentStatus('active');
     setAdmitDate(today);
     setDischargeDate('');
     setAllergies('');
@@ -193,6 +195,7 @@ export const PatientManagerPage: React.FC = () => {
       setHeight(String(p.height));
       setWard(p.ward);
       setPregnancyWeek(p.pregnancyWeek != null ? String(p.pregnancyWeek) : '');
+      setTreatmentStatus(p.dischargeDate ? 'discharged' : 'active');
       setAdmitDate(p.admitDate);
       setDischargeDate(p.dischargeDate || '');
       setAllergies(p.allergies || '');
@@ -292,6 +295,16 @@ export const PatientManagerPage: React.FC = () => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (treatmentStatus === 'discharged') {
+      if (!dischargeDate.trim()) {
+        toast('Vui lòng chọn ngày ra viện cho hồ sơ Đã ra viện.', 's1');
+        return;
+      }
+      if (dischargeDate < admitDate) {
+        toast('Ngày ra viện phải từ ngày vào viện trở đi.', 's1');
+        return;
+      }
+    }
     setBusy(true);
     try {
       const formattedFrames = frames.map((f, idx) => ({
@@ -334,7 +347,7 @@ export const PatientManagerPage: React.FC = () => {
         ward: ward.trim(),
         pregnancyWeek: pregnancyWeek.trim() ? Number(pregnancyWeek) : null,
         admitDate,
-        dischargeDate: dischargeDate.trim() || null,
+        dischargeDate: treatmentStatus === 'discharged' ? dischargeDate.trim() : null,
         allergies: allergies.trim(),
         dx: dx.trim(),
         story: story.trim(),
@@ -438,7 +451,7 @@ export const PatientManagerPage: React.FC = () => {
         >
           {filtered.map((item) => (
             <tr key={item.code}>
-              <td>
+              <td style={{ whiteSpace: 'nowrap' }}>
                 <b>{item.code}</b>
               </td>
               <td>
@@ -584,6 +597,28 @@ export const PatientManagerPage: React.FC = () => {
               />
             </label>
             <label>
+              Trạng thái điều trị *
+              <select
+                value={treatmentStatus}
+                onChange={(e) => {
+                  const next = e.target.value as 'active' | 'discharged';
+                  setTreatmentStatus(next);
+                  if (next === 'discharged') {
+                    setDischargeDate((prev) => prev || frames[frames.length - 1]?.day || admitDate);
+                  } else {
+                    setDischargeDate('');
+                  }
+                }}
+              >
+                <option value="active">
+                  Đang điều trị (cho phép thử kê / sửa đơn thuốc &amp; khôi phục ca)
+                </option>
+                <option value="discharged">
+                  Đã ra viện (khóa đơn thuốc gốc, chỉ xem hoặc thực hành theo mốc)
+                </option>
+              </select>
+            </label>
+            <label>
               Ngày vào viện *
               <input
                 type="date"
@@ -592,14 +627,28 @@ export const PatientManagerPage: React.FC = () => {
                 required
               />
             </label>
-            <label>
-              Ngày ra viện (trống = đang điều trị)
-              <input
-                type="date"
-                value={dischargeDate}
-                onChange={(e) => setDischargeDate(e.target.value)}
-              />
-            </label>
+            {treatmentStatus === 'discharged' ? (
+              <label>
+                Ngày ra viện *
+                <input
+                  type="date"
+                  min={admitDate}
+                  value={dischargeDate}
+                  onChange={(e) => setDischargeDate(e.target.value)}
+                  required
+                />
+              </label>
+            ) : (
+              <label>
+                Ngày ra viện
+                <input
+                  type="text"
+                  value="Chưa ra viện (đang điều trị)"
+                  disabled
+                  readOnly
+                />
+              </label>
+            )}
             <label>
               Chỉ số theo dõi chính (biểu đồ LIS)
               <input

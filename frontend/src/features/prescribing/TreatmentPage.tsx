@@ -13,9 +13,32 @@ export const TreatmentPage: React.FC = () => {
   const [reviewResult, setReviewResult] = useState<CdssEvaluationResult | null>(null);
   const [noteA, setNoteA] = useState('');
   const [noteB, setNoteB] = useState('');
+  const [resetting, setResetting] = useState(false);
 
   if (!patientState) return null;
   const { patient, effective } = patientState;
+
+  const resetCase = async () => {
+    if (
+      !window.confirm(
+        'Khôi phục đơn điều trị và hồ sơ ca này về trạng thái ban đầu? (Bài làm ở mục Bài tập và lịch sử cảnh báo CDSS vẫn được giữ.)'
+      )
+    ) {
+      return;
+    }
+    setResetting(true);
+    try {
+      const updated = await apiRequest<EffectivePatientState>(`/api/practice/${patient.code}`, {
+        method: 'DELETE',
+      });
+      setPatientStateDirect(updated);
+      toast('Đã khôi phục ca bệnh về đơn điều trị ban đầu.');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Không thể khôi phục ca ban đầu.', 's2');
+    } finally {
+      setResetting(false);
+    }
+  };
 
   const stopMed = async (index: number, name: string) => {
     if (!window.confirm(`Ngừng ${name} trong hồ sơ này?`)) return;
@@ -86,9 +109,21 @@ export const TreatmentPage: React.FC = () => {
             <span className="pill">{effective.meds.length}</span>
           </h3>
           {!effective.dischargeDate && (
-            <button type="button" className="compact primary" onClick={() => openOrderModal()}>
-              <Icon id={10} size={15} /> Thêm thuốc
-            </button>
+            <div className="row wrap" style={{ gap: 8 }}>
+              {!patient.dischargeDate && (
+                <button
+                  type="button"
+                  className="compact"
+                  disabled={resetting}
+                  onClick={resetCase}
+                >
+                  {resetting ? 'Đang khôi phục...' : 'Khôi phục ca ban đầu'}
+                </button>
+              )}
+              <button type="button" className="compact primary" onClick={() => openOrderModal()}>
+                <Icon id={10} size={15} /> Thêm thuốc
+              </button>
+            </div>
           )}
         </div>
         <DataTable
