@@ -207,12 +207,15 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         ))}
 
         <div className="foot">
-          <div>
-            Tác giả và bản quyền bởi PGS.TS. Nguyễn Thành Hải, Trường Đại học Dược Hà Nội
+          <div className="foot-card">
+            <div className="foot-author">
+              Tác giả và bản quyền bởi <b>PGS.TS. Nguyễn Thành Hải</b>, Trường Đại học Dược Hà Nội
+            </div>
+            <div className="foot-divider" />
+            <p className="foot-note">
+              Chỉ dùng cho đào tạo dược sĩ về lĩnh vực chuyển đổi số trong dược bệnh viện.
+            </p>
           </div>
-          <small style={{ color: '#9cc7b8', marginTop: 6 }}>
-            Chỉ dùng cho đào tạo dược sĩ về lĩnh vực chuyển đổi số trong dược bệnh viện.
-          </small>
         </div>
       </aside>
 
